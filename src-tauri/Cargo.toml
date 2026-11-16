@@ -1,0 +1,25 @@
+[package]
+name = "ponto-livre"
+description = "Ponto Livre - controle de ponto eletrônico livre e de código aberto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ponto_livre_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+ponto-manutencao = { path = "../crates/ponto-manutencao" }
+ponto-exportacao = { path = "../crates/ponto-exportacao" }
+ponto-rep = { path = "../crates/ponto-rep" }
+ponto-afd = { path = "../crates/ponto-afd" }
+ponto-calculo = { path = "../crates/ponto-calculo" }
+ponto-core = { path = "../crates/ponto-core" }
+rusqlite.workspace = true

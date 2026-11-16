@@ -1,0 +1,70 @@
+/* Estilos das telas de movimentação (spec 06 §0.2). Tokens locais para não mexer no estilo global. */
+.mov {
+  --mv-vermelho: #e00000;
+  --mv-azul: #0000e0;
+  --mv-bg-justif: #fdecec;
+  --mv-bg-calc: #ffffe1;
+  --mv-bg-arquivado: #ededed;
+  --mv-sel: #c5d6ec;
+  --mv-linha: #c9d6e6;
+  --mv-rowheader: #f4f4f4;
+  display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative;
+}
+.mov-vermelho { color: var(--mv-vermelho); }
+.mov-azul { color: var(--mv-azul); }
+
+/* Botões-link do cabeçalho */
+.mov-link { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: none; background: none; cursor: pointer; font: 12px var(--fonte); color: var(--texto); }
+.mov-link:hover:not(:disabled) span { text-decoration: underline; }
+.mov-link:disabled { opacity: .45; cursor: default; }
+
+/* Painel de controles e popovers */
+.mov-painel { position: relative; display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin: 0 8px 6px; padding: 4px 8px 6px; background: #fff; border: 1px solid var(--borda-painel); }
+.mov-painel label.topo { display: flex; flex-direction: column; gap: 2px; }
+.mov-seta { border: none; background: none; padding: 0 2px; cursor: pointer; color: #2e9b2e; display: inline-flex; }
+.mov-seta:disabled { color: #b5c9b5; cursor: default; }
+.mov-pop { position: absolute; z-index: 50; background: #f3f6fa; border: 1px solid var(--borda-painel); box-shadow: 2px 3px 8px rgba(0,0,0,.25); padding: 8px 12px; min-width: 220px; }
+.mov-pop .titulo-pop { font: bold 13px var(--fonte); color: var(--texto-titulo); margin-bottom: 8px; }
+.mov-pop .rodape { display: flex; justify-content: flex-end; gap: 4px; margin-top: 10px; }
+
+/* Grade (Cartão Ponto, Ponto Diário, Cálculos) */
+.mov-grade { position: relative; flex: 1; min-height: 0; overflow: auto; margin: 0 8px 8px; background: #fff; border: 1px solid var(--borda-painel); outline: none; }
+.mov-grade table { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.mov-grade th, .mov-grade td { height: 19px; padding: 0 3px; border-right: 1px solid var(--mv-linha); border-bottom: 1px solid var(--mv-linha); white-space: nowrap; overflow: hidden; text-overflow: clip; position: relative; }
+.mov-grade th { position: sticky; top: 0; z-index: 3; background: #fff; font-weight: normal; text-align: left; border-bottom: 1px solid #000; }
+.mov-grade tr.mv-totais td { position: sticky; top: 20px; z-index: 3; background: #f7f7f7; border-bottom: 1px solid #000; }
+.mov-grade td.mv-rot, .mov-grade th.mv-rot { position: sticky; left: 0; z-index: 2; background: var(--mv-rowheader); border-right: 1px solid #000; }
+.mov-grade th.mv-rot, .mov-grade tr.mv-totais td.mv-rot { z-index: 4; }
+.mov-grade th.mv-rot { background: #fff; }
+.mov-grade td.mv-sel { background: var(--mv-sel) !important; }
+.mov-grade td.mv-just { color: var(--mv-vermelho); background: var(--mv-bg-justif); }
+.mov-grade td.mv-calc { background: var(--mv-bg-calc); }
+.mov-grade td.mv-arq { background: var(--mv-bg-arquivado); }
+.mov-grade td.mv-fora { color: #b0b0b0; }
+.mov-grade td.mv-alt { color: var(--mv-vermelho) !important; }
+.mov-grade td.mv-azul { color: var(--mv-azul); }
+.mov-grade td.mv-chk { text-align: center; }
+.mov-grade td.mv-neg { font-weight: bold; }
+.mov-mini table { border-collapse: collapse; }
+.mov-mini th, .mov-mini td { padding: 1px 6px; border: 1px solid var(--mv-linha); white-space: nowrap; font-weight: normal; background: #fff; }
+.mov-mini th { background: var(--mv-rowheader); }
+.mov-grade td .mv-man { position: absolute; right: 2px; top: -2px; color: var(--mv-vermelho); font: bold 9px var(--fonte); }
+.mov-grade td input.mv-editor { position: absolute; inset: 0; width: 100%; height: 100%; border: 1px solid var(--btn-foco); padding: 0 2px; outline: none; font: inherit; }
+.mov-grade .combo-just { position: absolute; z-index: 30; min-width: 120px; border: 1px solid #7a96b8; font: inherit; }
+.mov-mover { position: absolute; z-index: 20; display: flex; gap: 2px; padding: 1px 3px; background: #eef4e8; border: 1px solid #9ab48a; }
+.mov-mover button { border: none; background: none; padding: 0; cursor: pointer; color: #2e9b2e; display: inline-flex; }
+.mov-mover button:disabled { color: #c0c0c0; cursor: default; }
+.mov-menu { position: fixed; z-index: 15000; min-width: 210px; background: #f2f2f2; border: 1px solid #979797; box-shadow: 2px 2px 3px rgba(0,0,0,.3); padding: 2px; font: 12px var(--fonte-sistema); color: #000; }
+.mov-menu div.item { padding: 3px 20px; white-space: nowrap; }
+.mov-menu div.item:hover { background: #91c9f7; }
+.mov-menu div.item.des { color: #8a8a8a; background: none; }
+.mov-menu div.sep { height: 1px; background: #d7d7d7; margin: 3px 2px; }
+.mov-dica { position: fixed; z-index: 15000; max-width: 280px; background: #ffffe1; border: 1px solid #767676; padding: 4px 6px; white-space: pre-wrap; pointer-events: none; }
+
+/* Diálogos */
+.mov-dialogo { display: flex; flex-direction: column; flex: 1; padding: 8px 12px; gap: 2px; min-height: 0; }
+.mov-dialogo .titulo-dlg { font: bold 13px var(--fonte); color: var(--texto-titulo); margin: 2px 0 10px; }
+.mov-status { flex: 1; min-height: 0; resize: none; font: 11px var(--fonte); white-space: pre-wrap; overflow: auto; }
+.mov-lista { overflow: auto; background: #fff; border: 1px solid var(--borda-painel); }
+.mov-lista div { padding: 1px 4px; cursor: default; }
+.mov-lista div.sel { background: var(--mv-sel); }

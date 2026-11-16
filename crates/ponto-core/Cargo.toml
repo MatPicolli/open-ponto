@@ -1,0 +1,13 @@
+[package]
+name = "ponto-core"
+description = "Núcleo do Ponto Livre: banco de dados, cálculo, AFD, REP, exportação"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+chrono.workspace = true
+thiserror.workspace = true

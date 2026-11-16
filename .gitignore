@@ -1,0 +1,15 @@
+# Build
+/target/
+/node_modules/
+/dist/
+/src-tauri/gen/
+
+# Material de referência do sistema antigo e dados da empresa: NUNCA publicar
+/referencia/
+/graphify-out/
+/oraculo/
+*.dat
+*.db
+*.sqlite
+/target-*/
+/oraculo-*/

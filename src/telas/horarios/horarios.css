@@ -1,0 +1,41 @@
+/* Estilos privados das telas de horários/escalas/configurações (prefixo hz-). */
+.hz-fundo { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(235, 240, 246, .45); }
+.hz-painel { position: relative; display: flex; flex-direction: column; background: var(--bg-janela); border: 1px solid var(--borda-painel); box-shadow: 2px 4px 10px rgba(0, 0, 0, .3); padding: 8px 10px; z-index: 41; }
+.hz-painel-titulo { font: bold 13px var(--fonte); color: var(--texto-titulo); margin: 2px 0 8px; }
+.hz-rodape { display: flex; gap: 4px; justify-content: flex-end; align-items: center; margin-top: 8px; }
+
+.hz-secoes { background: #fff; border: 1px solid var(--borda-painel); overflow: auto; flex: none; padding: 2px 0; }
+.hz-secoes div { padding: 0 4px; line-height: 13px; white-space: nowrap; cursor: default; }
+.hz-secoes div.sel { background: var(--sel-lista-foco); color: #fff; }
+.hz-conteudo { background: #fff; border: 1px solid var(--borda-painel); padding: 12px 10px; overflow: auto; flex: 1; min-width: 0; }
+
+.hz-botao-icone { display: inline-flex; align-items: center; gap: 4px; font: 12px var(--fonte); color: var(--texto); background: none; border: none; padding: 2px 6px; cursor: default; }
+.hz-botao-icone:hover:not(:disabled) span { text-decoration: underline; }
+.hz-botao-icone:disabled { opacity: .45; }
+
+.hz-grade { border-collapse: collapse; background: #fff; table-layout: fixed; }
+.hz-grade th { font-weight: normal; background: linear-gradient(#fff, #f0f0f0); border: 1px solid #d5d5d5; border-bottom: 1px solid #000; height: 22px; padding: 0 3px; white-space: normal; line-height: 12px; text-align: center; }
+.hz-grade td { border: 1px solid var(--grid-linha); height: 21px; padding: 0; white-space: nowrap; overflow: hidden; }
+.hz-grade td.rot { background: #f4f4f4; border-right: 1px solid #000; padding: 0 3px; cursor: default; }
+.hz-grade td.txt { padding: 0 3px; }
+.hz-grade td.carga { background: #ffffe1; padding: 0 3px; }
+.hz-grade td.desab { background: #f0f0f0; }
+.hz-grade td.x { text-align: center; cursor: default; }
+.hz-grade input { border: none; width: 100%; height: 20px; padding: 0 3px; background: transparent; outline: none; font: inherit; color: inherit; }
+.hz-grade input:focus { background: var(--sel-bg); }
+.hz-grade input:disabled { background: #f0f0f0; }
+
+.hz-ck { display: flex; align-items: flex-start; margin: 0 0 7px; }
+.hz-ck label { align-items: flex-start !important; }
+.hz-ck input[type=checkbox], .hz-ck input[type=radio] { margin: 1px 4px 0 0; }
+.hz-filho { margin-left: 20px; }
+.hz-lista { background: #fff; border: 1px solid var(--borda-painel); overflow: auto; }
+.hz-lista div { padding: 1px 3px; white-space: nowrap; cursor: default; }
+.hz-lista div.sel { background: var(--sel-lista-foco); color: #fff; }
+.hz-icone { display: inline-grid; place-items: center; width: 18px; height: 18px; border: none; background: none; padding: 0; cursor: default; }
+.hz-icone:disabled { opacity: .4; }
+.hz-spin { display: inline-flex; align-items: stretch; }
+.hz-spin .seta { display: flex; flex-direction: column; margin-left: 1px; }
+.hz-spin .seta button { width: 14px; height: 10px; padding: 0; border: 1px solid var(--btn-borda); background: linear-gradient(#f7f9fc, #d7e1ee); font-size: 6px; line-height: 6px; }
+.hz-titulo-sec { font: bold 15px var(--fonte); color: var(--texto-titulo); margin: 4px 0 8px; }
+.hz-subtitulo { font-weight: bold; margin: 6px 0 6px; }
