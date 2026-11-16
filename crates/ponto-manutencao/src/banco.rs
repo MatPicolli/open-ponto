@@ -256,7 +256,8 @@ pub fn importar_pasta(pasta: &Path, novo_banco: &Path) -> Result<Vec<ponto_core:
 /// `importar_legado {arquivo_access, novo_banco, script?}` → `{tabelas, registros, novo_banco, log}`.
 /// Exporta o banco Access com o script PowerShell para uma pasta temporária (apagada no fim:
 /// contém dados pessoais) e importa num SQLite novo. Nunca sobrescreve arquivo existente.
-pub fn importar_legado(args: &Value) -> Result<Value, String> {
+/// Depois traz o que o sistema antigo guardava fora do banco (ver `importar_arquivos_legado`).
+pub fn importar_legado(ctx: &Contexto, args: &Value) -> Result<Value, String> {
     let access = PathBuf::from(arg::<String>(args, "arquivo_access")?);
     let novo = PathBuf::from(arg::<String>(args, "novo_banco")?);
     if !access.is_file() {
@@ -276,7 +277,65 @@ pub fn importar_legado(args: &Value) -> Result<Value, String> {
     std::fs::create_dir_all(&tmp).map_err(erro)?;
     let r = exportar_e_importar(&script, &access, &tmp, &novo);
     let _ = std::fs::remove_dir_all(&tmp);
-    r
+    let mut r = r?;
+    let pasta_legado = access.parent().unwrap_or(Path::new("."));
+    let extras = importar_arquivos_legado(pasta_legado, &novo, ctx.pasta_dados)?;
+    if let Some(log) = r["log"].as_array_mut() {
+        log.extend(extras.into_iter().map(Value::from));
+    }
+    Ok(r)
+}
+
+/// Configurações e históricos que o sistema antigo guardava fora do banco, ao lado do `.dat`:
+/// - `Prisma/NNNNN.cfg` (NNNNN = código do equipamento): configuração da comunicação com o relógio
+///   (porta, último NSR, usuário/senha quando houver), copiada para `equipamentos.config` se vazio;
+/// - `Recebidos/` (AFDs coletados), `Rej-Seg/` e `Rej - *.txt` (batidas rejeitadas), copiados para
+///   a pasta de dados sem sobrescrever nada.
+fn importar_arquivos_legado(legado: &Path, novo_banco: &Path, pasta_dados: &Path) -> Result<Vec<String>, String> {
+    let mut log = Vec::new();
+    let cn = Connection::open(novo_banco).map_err(erro)?;
+    let equips: Vec<(i64, String)> = {
+        let mut st = cn.prepare("SELECT id, COALESCE(codigo, '') FROM equipamentos WHERE COALESCE(config, '') = ''").map_err(erro)?;
+        let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(erro)?.collect::<Result<Vec<_>, _>>().map_err(erro)?;
+        v
+    };
+    for (id, codigo) in equips {
+        let Ok(n) = codigo.trim().parse::<u32>() else { continue };
+        let arq = legado.join("Prisma").join(format!("{n:05}.cfg"));
+        let Ok(bytes) = std::fs::read(&arq) else { continue };
+        // Arquivo em ANSI (cp1252); os valores são ASCII, então Latin-1 basta para não perder nada.
+        let texto: String = bytes.iter().map(|&b| b as char).collect();
+        cn.execute("UPDATE equipamentos SET config = ?1 WHERE id = ?2", rusqlite::params![texto.trim_end(), id]).map_err(erro)?;
+        log.push(format!("Configuração do equipamento código {codigo} importada de {}", arq.display()));
+    }
+    let mut copiados = 0usize;
+    for pasta in ["Recebidos", "Rej-Seg"] {
+        copiados += copiar_sem_sobrescrever(&legado.join(pasta), &pasta_dados.join(pasta), |_| true)?;
+    }
+    copiados += copiar_sem_sobrescrever(legado, pasta_dados, |nome| nome.starts_with("Rej - ") && nome.ends_with(".txt"))?;
+    if copiados > 0 {
+        log.push(format!("{copiados} arquivos de histórico (recebidos e rejeitados) copiados para {}", pasta_dados.display()));
+    }
+    Ok(log)
+}
+
+fn copiar_sem_sobrescrever(de: &Path, para: &Path, filtro: impl Fn(&str) -> bool) -> Result<usize, String> {
+    let Ok(itens) = std::fs::read_dir(de) else { return Ok(0) };
+    let mut n = 0;
+    for item in itens.flatten() {
+        let nome = item.file_name().to_string_lossy().to_string();
+        if !item.path().is_file() || !filtro(&nome) {
+            continue;
+        }
+        let destino = para.join(&nome);
+        if destino.exists() {
+            continue;
+        }
+        std::fs::create_dir_all(para).map_err(erro)?;
+        std::fs::copy(item.path(), &destino).map_err(erro)?;
+        n += 1;
+    }
+    Ok(n)
 }
 
 fn exportar_e_importar(script: &Path, access: &Path, tmp: &Path, novo: &Path) -> Result<Value, String> {
@@ -306,6 +365,35 @@ fn exportar_e_importar(script: &Path, access: &Path, tmp: &Path, novo: &Path) ->
 mod testes {
     use super::*;
     use crate::testes_comum::{ctx_teste, Temp};
+
+    #[test]
+    fn traz_config_do_relogio_e_historicos_do_sistema_antigo() {
+        let t = Temp::novo();
+        let legado = t.0.join("legado");
+        std::fs::create_dir_all(legado.join("Prisma")).unwrap();
+        std::fs::create_dir_all(legado.join("Recebidos")).unwrap();
+        std::fs::write(legado.join("Prisma").join("00001.cfg"), "UltimoNSR=46859\r\nPortaTCP=3000\r\n").unwrap();
+        std::fs::write(legado.join("Recebidos").join("01-07-2026 10-23-46.txt"), "afd").unwrap();
+        std::fs::write(legado.join("Rej - 19-08-2025.txt"), "rej").unwrap();
+        std::fs::write(legado.join("outro.txt"), "x").unwrap();
+        let banco = t.caminho_db();
+        t.banco().execute_batch("INSERT INTO equipamentos (id, codigo) VALUES (2, '1'), (1, '2');").unwrap();
+        let dados = t.0.join("dados");
+        let log = importar_arquivos_legado(&legado, &banco, &dados).unwrap();
+        let cn = Connection::open(&banco).unwrap();
+        let cfg: String = cn.query_row("SELECT config FROM equipamentos WHERE id = 2", [], |r| r.get(0)).unwrap();
+        assert!(cfg.contains("UltimoNSR=46859"), "o cfg do código 1 vai para o equipamento de código 1");
+        let vazio: Option<String> = cn.query_row("SELECT config FROM equipamentos WHERE id = 1", [], |r| r.get(0)).unwrap();
+        assert!(vazio.is_none(), "sem 00002.cfg nada muda");
+        assert!(dados.join("Recebidos").join("01-07-2026 10-23-46.txt").is_file());
+        assert!(dados.join("Rej - 19-08-2025.txt").is_file());
+        assert!(!dados.join("outro.txt").exists());
+        assert_eq!(log.len(), 2);
+        // repetir não sobrescreve nem duplica
+        std::fs::write(dados.join("Rej - 19-08-2025.txt"), "editado").unwrap();
+        importar_arquivos_legado(&legado, &banco, &dados).unwrap();
+        assert_eq!(std::fs::read_to_string(dados.join("Rej - 19-08-2025.txt")).unwrap(), "editado");
+    }
 
     #[test]
     fn backup_completo_e_por_periodo() {
@@ -395,6 +483,9 @@ mod testes {
         let outro = t.0.join("outro.db");
         assert!(importar_pasta(&pasta, &outro).is_err());
         assert!(!outro.exists() && !t.0.join("outro.db.tmp").exists());
-        assert!(importar_legado(&json!({"arquivo_access": t.0.join("nao-existe.dat").display().to_string(), "novo_banco": "x.db"})).is_err());
+        let cn = t.banco();
+        let calc = |_: &Connection, _: i64, _: &str, _: &str| Err("x".to_string());
+        let ctx = ctx_teste(&cn, &t, &calc);
+        assert!(importar_legado(&ctx, &json!({"arquivo_access": t.0.join("nao-existe.dat").display().to_string(), "novo_banco": "x.db"})).is_err());
     }
 }

@@ -97,7 +97,6 @@ impl Equip {
             portaria671: cfg_sim(c, "Portaria671"),
             usuario: cfg_ler(c, "Usuario").unwrap_or("").to_string(),
             senha: cfg_ler(c, "SenhaUsuario").unwrap_or("").to_string(),
-            ignorar_checksum: cfg_sim(c, "IgnorarChecksum"),
         })
     }
 

@@ -30,7 +30,7 @@ pub fn despachar(ctx: &Contexto, acao: &str, args: Value) -> Result<Value, Strin
         "backup" => banco::backup(ctx, &args),
         "restaurar" => banco::restaurar(ctx, &args),
         "compactar" => banco::compactar(ctx),
-        "importar_legado" => banco::importar_legado(&args),
+        "importar_legado" => banco::importar_legado(ctx, &args),
         "acoes_em_massa" => Ok(massa::acoes()),
         "alteracoes_em_massa" => massa::executar(ctx, &args),
         "arquivar_calculos" => arquivo::arquivar(ctx, &args),

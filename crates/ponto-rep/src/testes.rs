@@ -184,19 +184,21 @@ fn status_sem_relogio_ou_sem_permissao() {
     let a = amb(32, hexa(vec![]), "");
     a.db.execute("UPDATE equipamentos SET config = ?1", [format!("PortaTCP={porta}")]).unwrap();
     let r = chamar(&a, "status", json!({"equipamento_id": 1})).unwrap();
-    assert_eq!((r["conectado"].as_bool(), r["mensagem"].as_str()), (Some(false), Some("Falha ao conectar com o equipamento")));
+    assert_eq!(r["conectado"].as_bool(), Some(false));
+    assert!(r["mensagem"].as_str().unwrap().starts_with("Falha ao conectar com o equipamento"));
+    assert!(r["mensagem"].as_str().unwrap().contains("LogComunicacao"), "a mensagem aponta o log");
 
     let mut e = hexa(vec![]);
     e.credenciais = Some(("outro".into(), "senha".into()));
     let a = amb(32, e, "");
     let r = chamar(&a, "status", json!({"equipamento_id": 1})).unwrap();
-    assert_eq!(r["mensagem"], "Falha na autenticação com o equipamento");
+    assert!(r["mensagem"].as_str().unwrap().starts_with("Falha na autenticação com o equipamento"));
     assert_eq!(pedidos(&a, "+EA+"), 3);
 
     let a = amb(32, hexa(vec![]), "");
     a.db.execute("UPDATE equipamentos SET ip = '', config = 'PortaTCP=3000'", []).unwrap();
     let r = chamar(&a, "status", json!({"equipamento_id": 1})).unwrap();
-    assert_eq!(r["mensagem"], "O IP do equipamento não foi informado");
+    assert!(r["mensagem"].as_str().unwrap().starts_with("O IP do equipamento não foi informado"));
 }
 
 #[test]
@@ -219,23 +221,18 @@ fn timeout_repete_e_desiste() {
 }
 
 #[test]
-fn checksum_errado_repete_ou_e_ignorado() {
+fn checksum_errado_da_resposta_e_aceito_como_no_original() {
+    // O sistema original nunca confere o checksum das respostas do relógio; conferir fazia o
+    // relógio real ser recusado na autenticação.
     let args = json!({"equipamento_id": 1, "data_hora": "2026-11-16T14:30:05"});
-    let a = amb(19, Estado { falhar_checksum: 1, ..Default::default() }, "");
+    let a = amb(19, Estado { falhar_checksum: 1000, ..Default::default() }, "");
     chamar(&a, "ajustar_data_hora", args.clone()).unwrap();
-    assert_eq!(pedidos(&a, "+EH+00+16/11/26 14:30:05]01/01/01]02/02/02"), 2);
+    assert_eq!(pedidos(&a, "+EH+00+16/11/26 14:30:05]01/01/01]02/02/02"), 1);
 
-    a.estado.lock().unwrap().falhar_checksum = 1000;
-    assert_eq!(chamar(&a, "ajustar_data_hora", args.clone()), Err("Falha ao receber dados".to_string()));
-
-    let a = amb(19, Estado { falhar_checksum: 1, ..Default::default() }, "IgnorarChecksum=True");
-    chamar(&a, "ajustar_data_hora", args.clone()).unwrap();
-    assert_eq!(pedidos(&a, "+EH+"), 1);
-
-    // no Hexa o 1º quadro ruim é a resposta do RA: o handshake repete
-    let a = amb(32, Estado { falhar_checksum: 1, ..hexa(vec![]) }, "");
+    // no Hexa a resposta do RA com checksum diferente também é aceita: sem repetir o handshake
+    let a = amb(32, Estado { falhar_checksum: 1000, ..hexa(vec![]) }, "");
     chamar(&a, "ajustar_data_hora", args).unwrap();
-    assert_eq!((pedidos(&a, "+RA+"), pedidos(&a, "+EH+")), (2, 1));
+    assert_eq!((pedidos(&a, "+RA+"), pedidos(&a, "+EH+")), (1, 1));
 }
 
 #[test]

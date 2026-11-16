@@ -99,7 +99,6 @@ pub struct Config {
     pub portaria671: bool,
     pub usuario: String,
     pub senha: String,
-    pub ignorar_checksum: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -156,6 +155,17 @@ pub struct Cliente {
     sock: Option<TcpStream>,
     buf: Vec<u8>,
     aes: Option<Aes>,
+    /// Log de comunicação (bytes enviados/recebidos em hexadecimal), para diagnóstico em campo.
+    log: Option<std::fs::File>,
+}
+
+/// Chave pública da resposta do RA: "módulo]expoente" em Base64. Como o sistema original, usa as
+/// duas primeiras partes e ignora o que vier depois (separadores extras, espaços, NUL).
+fn ler_chave_publica(dados: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+    let mut partes = dados.split(']').map(|p| p.trim_matches(|c: char| c.is_whitespace() || c == '\0'));
+    let modulo = cripto::de_base64(partes.next()?)?;
+    let expoente = cripto::de_base64(partes.next()?)?;
+    (!modulo.is_empty() && !expoente.is_empty()).then_some((modulo, expoente))
 }
 
 fn endereco(ip: &str, porta: u16) -> Option<SocketAddr> {
@@ -173,7 +183,26 @@ fn endereco(ip: &str, porta: u16) -> Option<SocketAddr> {
 
 impl Cliente {
     pub fn new(cfg: Config, tempos: Tempos) -> Cliente {
-        Cliente { cfg, tempos, sock: None, buf: Vec::new(), aes: None }
+        Cliente { cfg, tempos, sock: None, buf: Vec::new(), aes: None, log: None }
+    }
+
+    /// Passa a registrar a comunicação no arquivo (acrescenta; cria a pasta se preciso).
+    pub fn com_log(mut self, arquivo: &std::path::Path) -> Cliente {
+        if let Some(p) = arquivo.parent() {
+            let _ = std::fs::create_dir_all(p);
+        }
+        self.log = std::fs::OpenOptions::new().create(true).append(true).open(arquivo).ok();
+        self.registrar("---", format!("conexão com {}:{} modelo {}", self.cfg.ip, self.cfg.porta, self.cfg.modelo.nome()).as_bytes());
+        self
+    }
+
+    fn registrar(&mut self, direcao: &str, bytes: &[u8]) {
+        if let Some(f) = self.log.as_mut() {
+            let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+            let hex: String = bytes.iter().map(|b| format!("{b:02X} ")).collect();
+            let txt: String = bytes.iter().map(|&b| if (0x20..0x7f).contains(&b) { b as char } else { '.' }).collect();
+            let _ = writeln!(f, "{agora} {direcao} {hex}| {txt}");
+        }
     }
 
     /// A3.1 + A10.1. shortcut: o ping ICMP prévio não é feito (é só um atalho para falhar mais
@@ -211,13 +240,22 @@ impl Cliente {
     /// Handshake A6.2: RA (chave pública) e EA (credenciais + chave AES cifradas com RSA).
     fn autenticar(&mut self) -> Result<(), Erro> {
         let dados = (0..3).find_map(|_| self.enviar_comando("RA", "").ok()).ok_or(Erro::Autenticacao)?;
-        let partes: Vec<&str> = dados.split(']').collect();
-        if partes.len() != 2 {
+        let Some((modulo, expoente)) = ler_chave_publica(&dados) else {
+            self.registrar("!!!", format!("resposta RA inesperada: {dados}").as_bytes());
             return Err(Erro::Autenticacao);
+        };
+        // Chave AES de 16 caracteres ASCII imprimíveis, como a do sistema original: o relógio pode
+        // tratar a chave como texto, então bytes fora do ASCII são evitados.
+        let mut chave = [0u8; 16];
+        let mut k = 0;
+        while k < 16 {
+            for b in cripto::aleatorios(32) {
+                if k < 16 && (0x21..=0x7e).contains(&b) {
+                    chave[k] = b;
+                    k += 1;
+                }
+            }
         }
-        let modulo = cripto::de_base64(partes[0]).ok_or(Erro::Autenticacao)?;
-        let expoente = cripto::de_base64(partes[1]).ok_or(Erro::Autenticacao)?;
-        let chave: [u8; 16] = cripto::aleatorios_sem_zero(16).try_into().unwrap();
         let texto = format!("1]{}]{}]{}", self.cfg.usuario, self.cfg.senha, cripto::base64(&chave));
         let bytes: Vec<u8> = texto.chars().map(|c| if (c as u32) < 256 { c as u8 } else { b'?' }).collect();
         if bytes.len() > 117 {
@@ -234,6 +272,7 @@ impl Cliente {
     }
 
     fn escrever(&mut self, q: &[u8]) -> Result<(), Erro> {
+        self.registrar(">>>", q);
         let s = self.sock.as_mut().ok_or(Erro::Envio)?;
         for t in 0..5 {
             if s.write_all(q).and_then(|_| s.flush()).is_ok() {
@@ -264,7 +303,10 @@ impl Cliente {
             s.set_read_timeout(Some(resta)).map_err(|_| Erro::Recepcao)?;
             match s.read(&mut tmp) {
                 Ok(0) => return Err(Erro::Recepcao),
-                Ok(n) => self.buf.extend_from_slice(&tmp[..n]),
+                Ok(n) => {
+                    self.registrar("<<<", &tmp[..n]);
+                    self.buf.extend_from_slice(&tmp[..n]);
+                }
                 Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
                 Err(_) => return Err(Erro::Recepcao),
             }
@@ -282,8 +324,10 @@ impl Cliente {
         self.escrever(&quadro::montar(&conteudo))?;
         loop {
             let q = self.ler_quadro()?;
-            if !q.chk_ok && !self.cfg.ignorar_checksum {
-                return Err(Erro::Recepcao);
+            if !q.chk_ok {
+                // O sistema original não confere o checksum das respostas; conferir aqui fazia o
+                // relógio real ser recusado. Só registra.
+                self.registrar("chk", b"checksum da resposta diferente do calculado (aceito)");
             }
             let claro = match &self.aes {
                 Some(aes) => cripto::decifrar_corpo(aes, &q.conteudo).unwrap_or(q.conteudo),
@@ -347,6 +391,17 @@ mod testes {
     use super::*;
 
     #[test]
+    fn chave_publica_tolera_conteudo_extra_como_o_original() {
+        let (m, e) = (cripto::base64(&[0xAB; 128]), cripto::base64(&[1, 0, 1]));
+        for resposta in [format!("{m}]{e}"), format!("{m}]{e}]"), format!(" {m} ]{e}\0]x"), format!("{m}]{e}]algo]mais")] {
+            let (mm, ee) = ler_chave_publica(&resposta).expect(&resposta);
+            assert_eq!((mm.len(), ee), (128, vec![1, 0, 1]));
+        }
+        assert!(ler_chave_publica(&m).is_none(), "sem expoente");
+        assert!(ler_chave_publica("]").is_none(), "partes vazias");
+    }
+
+    #[test]
     fn modelos_e_tipos() {
         assert_eq!(Modelo::de_tipo(32), Some(Modelo::Hexa));
         assert_eq!(Modelo::de_tipo(15), None);
@@ -382,7 +437,6 @@ mod testes {
             portaria671: false,
             usuario: String::new(),
             senha: String::new(),
-            ignorar_checksum: false,
         };
         let mut c = Cliente::new(cfg.clone(), Tempos::default());
         assert_eq!(c.conectar(), Err(Erro::IpVazio));

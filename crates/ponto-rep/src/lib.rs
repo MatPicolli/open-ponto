@@ -53,9 +53,12 @@ pub(crate) fn despachar_com(ctx: &Contexto, acao: &str, args: Value, tempos: &Te
     }
 }
 
-fn conectar(eq: &Equip, tempos: &Tempos) -> Result<Cliente, String> {
-    let mut c = Cliente::new(eq.conexao()?, tempos.clone());
-    c.conectar().map_err(|e| e.to_string())?;
+fn conectar(ctx: &Contexto, eq: &Equip, tempos: &Tempos) -> Result<Cliente, String> {
+    // Um arquivo de log por equipamento e dia em <dados>/LogComunicacao, para diagnóstico.
+    let hoje: String = ctx.db.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0)).unwrap_or_default();
+    let log = ctx.pasta_dados.join("LogComunicacao").join(format!("equip{}-{hoje}.txt", eq.id));
+    let mut c = Cliente::new(eq.conexao()?, tempos.clone()).com_log(&log);
+    c.conectar().map_err(|e| format!("{e}\n\nDetalhes da comunicação gravados em:\n{}", log.display()))?;
     Ok(c)
 }
 
@@ -63,7 +66,7 @@ fn conectar(eq: &Equip, tempos: &Tempos) -> Result<Cliente, String> {
 
 fn status(ctx: &Contexto, eq: &Equip, tempos: &Tempos) -> Result<Value, String> {
     let cfg = eq.conexao()?;
-    let mut c = match conectar(eq, tempos) {
+    let mut c = match conectar(ctx, eq, tempos) {
         Ok(c) => c,
         Err(m) => return Ok(json!({"conectado": false, "modelo": cfg.modelo.nome(), "mensagem": m})),
     };
@@ -147,7 +150,7 @@ fn receber(ctx: &Contexto, eq: &Equip, desde_nsr: Option<u64>, tempos: &Tempos) 
         Some(n) => n.saturating_sub(1),
         None => ultimo_cfg,
     };
-    let mut c = conectar(eq, tempos)?;
+    let mut c = conectar(ctx, eq, tempos)?;
     let modelo = c.cfg.modelo;
     let total = if modelo == Modelo::Hexa {
         Some(c.rq("R").map_err(|e| e.to_string())?.trim().parse::<u64>().map_err(|_| Erro::Insuficiente.to_string())?)
@@ -387,7 +390,7 @@ fn enviar_funcionarios(ctx: &Contexto, eq: &Equip, ids: &[i64], documentos: &[St
     let mut enviados = 0;
     let mut erro = None;
     if !usuarios.is_empty() {
-        let mut c = conectar(eq, tempos)?;
+        let mut c = conectar(ctx, eq, tempos)?;
         let agora = agora(ctx.db)?;
         let blocos: Vec<&[Usuario]> = usuarios.chunks(cfg.modelo.pacote_envio()).collect();
         'blocos: for (b, bloco) in blocos.iter().enumerate() {
@@ -583,7 +586,7 @@ fn enviar_empresa(ctx: &Contexto, eq: &Equip, tempos: &Tempos) -> Result<Value, 
         local = format!("{local} - {}", uf.trim());
     }
     let dados = format!("{tipo}]{num}]{cei}]{}]{}", doc::normalizar(&nome, 150), doc::normalizar(&local, 100));
-    let mut c = conectar(eq, tempos)?;
+    let mut c = conectar(ctx, eq, tempos)?;
     let r = c.executar("EE", &dados);
     c.desconectar();
     r.map_err(|e| e.to_string())?;
@@ -614,7 +617,7 @@ fn ajustar_data_hora(ctx: &Contexto, eq: &Equip, data_hora: Option<String>, temp
     };
     let dh = chrono::NaiveDateTime::parse_from_str(texto.trim(), "%Y-%m-%dT%H:%M:%S")
         .map_err(|_| format!("Data/hora inválida: {texto} (use AAAA-MM-DDTHH:MM:SS)"))?;
-    let mut c = conectar(eq, tempos)?;
+    let mut c = conectar(ctx, eq, tempos)?;
     let r = c.executar("EH", &dados_eh(eq, c.cfg.modelo, &dh));
     c.desconectar();
     r.map_err(|e| e.to_string())?;
@@ -646,7 +649,7 @@ fn status_bobina(ctx: &Contexto, eq: &Equip, tempos: &Tempos) -> Result<Value, S
     let texto = if !eq.conexao()?.modelo.tem_impressora() {
         "Não suportado".to_string()
     } else {
-        match conectar(eq, tempos) {
+        match conectar(ctx, eq, tempos) {
             Err(m) => m,
             Ok(mut c) => {
                 let t = texto_bobina(&mut c).unwrap_or_else(|e| e.to_string());
