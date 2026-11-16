@@ -380,7 +380,7 @@ pub fn rsa_cifrar(modulo: &[u8], expoente: &[u8], msg: &[u8]) -> Option<Vec<u8>>
 }
 
 /// Inverso de `rsa_cifrar` com a chave privada (usado pelo simulador de testes).
-#[cfg(test)]
+#[cfg(any(test, feature = "simulador"))]
 pub fn rsa_decifrar(modulo: &[u8], privado: &[u8], cifra: &[u8]) -> Option<Vec<u8>> {
     let modulo = sem_zeros_esq(modulo);
     let b = modpow(cifra, privado, modulo);
@@ -391,8 +391,9 @@ pub fn rsa_decifrar(modulo: &[u8], privado: &[u8], cifra: &[u8]) -> Option<Vec<u
     Some(b[fim + 1..].to_vec())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "simulador"))]
 pub(crate) mod testes {
+    #[allow(unused_imports)] // com a feature "simulador" só a chave de teste é compilada
     use super::*;
 
     fn hex(s: &str) -> Vec<u8> {

@@ -84,7 +84,7 @@ mod testes_comum {
     }
 
     pub fn ctx_teste<'a>(cn: &'a Connection, t: &'a Temp, calc: &'a Calcular<'a>) -> Contexto<'a> {
-        Contexto { db: cn, caminho_db: &t.1, pasta_dados: &t.0, calcular: calc }
+        Contexto { db: cn, caminho_db: &t.1, pasta_dados: &t.0, calcular: calc, progresso: &ponto_core::modulo::sem_progresso, cancelado: &ponto_core::modulo::NUNCA_CANCELADO }
     }
 
     #[test]

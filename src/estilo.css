@@ -117,3 +117,7 @@ textarea.campo { height: auto; padding: 3px; resize: none; }
 .msg .janela-titulo { background: linear-gradient(#dce7f5, #c4d6ec); }
 .msg-corpo { display: flex; gap: 12px; padding: 16px 14px; align-items: flex-start; white-space: pre-wrap; user-select: text; }
 .msg-rodape { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 10px; background: #f0f0f0; border-top: 1px solid #dfdfdf; }
+
+/* Barra de progresso sem total conhecido (painel Comunicando) */
+.barra-indeterminada { animation: barra-vai-vem 1.2s ease-in-out infinite alternate; }
+@keyframes barra-vai-vem { from { margin-left: 0; } to { margin-left: 70%; } }

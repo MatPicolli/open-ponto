@@ -17,8 +17,11 @@ mod cripto;
 mod doc;
 mod equipamento;
 mod quadro;
-#[cfg(test)]
-mod simulador;
+/// Relógio simulado (servidor TCP local) usado nos testes e pelo exemplo
+/// `cargo run -p ponto-rep --example simulador`, para desenvolver sem um equipamento real.
+#[cfg(any(test, feature = "simulador"))]
+#[doc(hidden)]
+pub mod simulador;
 
 use cliente::{fim_coleta, tentavel, Cliente, Erro, Modelo, Tempos};
 use equipamento::{agora, cfg_ler, cfg_sim, salvar_config, Equip};
@@ -150,6 +153,7 @@ fn receber(ctx: &Contexto, eq: &Equip, desde_nsr: Option<u64>, tempos: &Tempos) 
         Some(n) => n.saturating_sub(1),
         None => ultimo_cfg,
     };
+    (ctx.progresso)(json!({"texto": format!("Conectando ao equipamento {}...", eq.codigo), "atual": 0}));
     let mut c = conectar(ctx, eq, tempos)?;
     let modelo = c.cfg.modelo;
     let total = if modelo == Modelo::Hexa {
@@ -165,6 +169,17 @@ fn receber(ctx: &Contexto, eq: &Equip, desde_nsr: Option<u64>, tempos: &Tempos) 
     loop {
         if total.is_some_and(|t| ultimo + 1 > t) {
             break;
+        }
+        (ctx.progresso)(json!({
+            "texto": format!("Recebendo NSR {}, {} registro(s)...", ultimo + 1, acumulado.len()),
+            "atual": acumulado.len(),
+            "nsr": ultimo + 1,
+            "ultimo_nsr_relogio": total,
+        }));
+        if ctx.foi_cancelado() {
+            // Nada é gravado: o UltimoNSR não avança, então a próxima coleta pega tudo de novo.
+            c.desconectar();
+            return Err("Processo cancelado".into());
         }
         match coletar_pacote(&mut c, &format!("N]{tam}]{}", ultimo + 1), pausa) {
             Ok(None) => break,
@@ -393,7 +408,18 @@ fn enviar_funcionarios(ctx: &Contexto, eq: &Equip, ids: &[i64], documentos: &[St
         let mut c = conectar(ctx, eq, tempos)?;
         let agora = agora(ctx.db)?;
         let blocos: Vec<&[Usuario]> = usuarios.chunks(cfg.modelo.pacote_envio()).collect();
+        let n_total = usuarios.len();
         'blocos: for (b, bloco) in blocos.iter().enumerate() {
+            let feitos: usize = blocos[..b].iter().map(|x| x.len()).sum();
+            (ctx.progresso)(json!({"texto": format!("Enviando {} de {}", feitos + bloco.len(), n_total), "atual": feitos, "total": n_total}));
+            if ctx.foi_cancelado() {
+                // Os blocos já confirmados ficam gravados em ultimo_envio_rep; o resto volta como rejeitado.
+                for u in blocos[b..].iter().flat_map(|x| x.iter()) {
+                    rejeitados.push(rejeicao(u.funcionario_id, &u.ident, &u.nome, &u.doc, "Processo cancelado"));
+                }
+                erro = Some("Processo cancelado".to_string());
+                break 'blocos;
+            }
             let mut pendentes: Vec<&Usuario> = bloco.iter().collect();
             for tentativa in 0..2 {
                 let codigos = match enviar_eu(&mut c, &pendentes) {

@@ -41,7 +41,7 @@ fn amb(tipo: i64, estado: Estado, config_extra: &str) -> Amb {
 
 fn chamar(a: &Amb, acao: &str, args: Value) -> Result<Value, String> {
     let calc = |_: &Connection, _: i64, _: &str, _: &str| -> Result<ponto_core::modulo::ResultadoCalculo, String> { Err("sem cálculo".into()) };
-    let ctx = Contexto { db: &a.db, caminho_db: Path::new(":memory:"), pasta_dados: &a.pasta, calcular: &calc };
+    let ctx = Contexto { db: &a.db, caminho_db: Path::new(":memory:"), pasta_dados: &a.pasta, calcular: &calc, progresso: &ponto_core::modulo::sem_progresso, cancelado: &ponto_core::modulo::NUNCA_CANCELADO };
     despachar_com(&ctx, acao, args, &rapidos())
 }
 
@@ -65,6 +65,47 @@ fn registros_b91() -> Vec<String> {
 
 fn hexa(registros: Vec<String>) -> Estado {
     Estado { registros, codigo_fim: 28, papel: ("D".into(), "D".into(), "8213".into()), ..Default::default() }
+}
+
+/// Chama com um `progresso` que guarda os textos e liga o cancelamento ao atingir `cancelar_em` registros.
+fn chamar_acompanhando(a: &Amb, acao: &str, args: Value, cancelar_em: Option<u64>) -> (Result<Value, String>, Vec<String>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let calc = |_: &Connection, _: i64, _: &str, _: &str| -> Result<ponto_core::modulo::ResultadoCalculo, String> { Err("sem cálculo".into()) };
+    let cancelado = AtomicBool::new(false);
+    let textos = std::cell::RefCell::new(Vec::new());
+    let progresso = |v: Value| {
+        textos.borrow_mut().push(v["texto"].as_str().unwrap_or_default().to_string());
+        if cancelar_em.is_some_and(|n| v["atual"].as_u64() >= Some(n)) {
+            cancelado.store(true, Ordering::Relaxed);
+        }
+    };
+    let ctx = Contexto { db: &a.db, caminho_db: Path::new(":memory:"), pasta_dados: &a.pasta, calcular: &calc, progresso: &progresso, cancelado: &cancelado };
+    let r = despachar_com(&ctx, acao, args, &rapidos());
+    (r, textos.into_inner())
+}
+
+#[test]
+fn receber_avisa_andamento_a_cada_pacote() {
+    let a = amb(32, hexa(registros_b91()), "UltimoNSR=46859");
+    let (r, textos) = chamar_acompanhando(&a, "receber", json!({"equipamento_id": 1}), None);
+    assert_eq!(r.unwrap()["registros"], 3);
+    assert_eq!(textos[0], "Conectando ao equipamento 1...");
+    assert_eq!(textos[1], "Recebendo NSR 46860, 0 registro(s)...");
+    assert_eq!(textos.last().unwrap(), "Recebendo NSR 46863, 2 registro(s)...", "a contagem sobe conforme os pacotes chegam");
+    let _ = std::fs::remove_dir_all(&a.pasta);
+}
+
+#[test]
+fn cancelar_a_coleta_nao_grava_nada() {
+    let a = amb(32, hexa(registros_b91()), "UltimoNSR=46859");
+    let (r, _) = chamar_acompanhando(&a, "receber", json!({"equipamento_id": 1}), Some(1));
+    assert_eq!(r, Err("Processo cancelado".to_string()));
+    assert!(config(&a).contains("UltimoNSR=46859"), "o último NSR não avança: a próxima coleta pega tudo");
+    assert!(!a.pasta.join("Recebidos").exists(), "nenhum arquivo de coleta gravado");
+    // depois de cancelar, uma coleta normal traz tudo
+    let r = chamar(&a, "receber", json!({"equipamento_id": 1})).unwrap();
+    assert_eq!(r["registros"], 3);
+    let _ = std::fs::remove_dir_all(&a.pasta);
 }
 
 #[test]
@@ -498,7 +539,7 @@ fn lista_envio_banco_real() {
     }
     let calc = |_: &Connection, _: i64, _: &str, _: &str| -> Result<ponto_core::modulo::ResultadoCalculo, String> { Err("sem cálculo".into()) };
     let pasta = std::env::temp_dir();
-    let ctx = Contexto { db: &db, caminho_db: &caminho, pasta_dados: &pasta, calcular: &calc };
+    let ctx = Contexto { db: &db, caminho_db: &caminho, pasta_dados: &pasta, calcular: &calc, progresso: &ponto_core::modulo::sem_progresso, cancelado: &ponto_core::modulo::NUNCA_CANCELADO };
     let r = despachar(&ctx, "lista_envio", json!({"equipamento_id": 2})).unwrap();
     let l = r.as_array().unwrap();
     assert!(!l.is_empty());

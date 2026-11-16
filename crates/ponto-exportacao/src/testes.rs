@@ -86,7 +86,7 @@ fn tmp(nome: &str) -> PathBuf {
 
 fn chamar(cn: &Connection, acao: &str, args: Value) -> Result<Value, String> {
     let calc = calculo_ficticio;
-    let ctx = Contexto { db: cn, caminho_db: Path::new(":memory:"), pasta_dados: Path::new("."), calcular: &calc };
+    let ctx = Contexto { db: cn, caminho_db: Path::new(":memory:"), pasta_dados: Path::new("."), calcular: &calc, progresso: &ponto_core::modulo::sem_progresso, cancelado: &ponto_core::modulo::NUNCA_CANCELADO };
     despachar(&ctx, acao, args)
 }
 

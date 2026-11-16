@@ -39,7 +39,7 @@ fn layouts_reais_com_resultados_do_oraculo() {
         .collect();
     assert!(!ids.is_empty());
     let calc = calcular;
-    let ctx = Contexto { db: &cn, caminho_db: &banco, pasta_dados: &pasta, calcular: &calc };
+    let ctx = Contexto { db: &cn, caminho_db: &banco, pasta_dados: &pasta, calcular: &calc, progresso: &ponto_core::modulo::sem_progresso, cancelado: &ponto_core::modulo::NUNCA_CANCELADO };
     let colunas = json!([{"coluna": "Normais", "evento": "001"}, {"coluna": "Faltas", "evento": "002"}, {"coluna": "Extras", "evento": "003"}, {"coluna": "DSR", "evento": "004"}]);
     let previa = |layout: &str| -> Vec<String> {
         let r = ponto_exportacao::despachar(

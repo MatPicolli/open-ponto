@@ -35,6 +35,8 @@ pub struct Estado {
     /// Comando → erro a devolver sempre.
     pub erro_fixo: HashMap<String, u32>,
     pub papel: (String, String, String),
+    /// Espera antes de cada resposta (para ver o andamento na interface ao testar à mão).
+    pub atraso_ms: u64,
 }
 
 pub type Compartilhado = Arc<Mutex<Estado>>;
@@ -46,7 +48,12 @@ pub fn linha_afd(nsr: u32, tipo: char, resto: &str) -> String {
 
 /// Sobe o servidor e devolve a porta.
 pub fn iniciar(estado: Compartilhado) -> u16 {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    iniciar_na_porta(estado, 0)
+}
+
+/// Sobe o servidor numa porta fixa (0 = qualquer livre) em 127.0.0.1 e devolve a porta.
+pub fn iniciar_na_porta(estado: Compartilhado, porta: u16) -> u16 {
+    let l = TcpListener::bind(("127.0.0.1", porta)).unwrap();
     let porta = l.local_addr().unwrap().port();
     std::thread::spawn(move || {
         for s in l.incoming().flatten() {
@@ -82,6 +89,10 @@ fn atender(mut s: TcpStream, estado: Compartilhado) {
             None => q.conteudo.clone(),
         };
         let corpo = quadro::texto(&claro);
+        let atraso = estado.lock().unwrap().atraso_ms;
+        if atraso > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(atraso));
+        }
         let mut e = estado.lock().unwrap();
         e.pedidos.push(corpo.clone());
         if e.silenciar > 0 {

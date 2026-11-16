@@ -11,3 +11,11 @@ serde_json.workspace = true
 rusqlite.workspace = true
 chrono.workspace = true
 thiserror.workspace = true
+
+[features]
+# Relógio simulado para desenvolvimento: cargo run -p ponto-rep --example simulador --features simulador
+simulador = []
+
+[[example]]
+name = "simulador"
+required-features = ["simulador"]

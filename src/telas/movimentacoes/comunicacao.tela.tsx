@@ -13,6 +13,7 @@ import { type Opcao, configLigada, equipamentos, gravarConfig, lerConfig } from 
 import { situacaoEnvio } from "./regras";
 import { baixarTexto } from "../cadastros2/comum";
 import { CampoDia } from "./ui";
+import { PainelComunicando, useComunicacao } from "../../componentes/Comunicando";
 import "./movimentacoes.css";
 
 const agora = () => new Date().toTimeString().slice(0, 8);
@@ -51,7 +52,10 @@ function EnviarReceber() {
   const [alocar, setAlocar] = useState(false);
   const [status, setStatus] = useState<string[]>([]);
   const [ocupado, setOcupado] = useState(false);
+  const com = useComunicacao();
   const log = (m: string) => setStatus((s) => [...s, `${agora()} ${m}`]);
+  // Fechar a janela no meio da comunicação é bloqueado (spec 06 §4): use Cancelar.
+  useEffect(() => janela.aoFechar(() => !com.ativo), [com.ativo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void (async () => {
@@ -72,7 +76,7 @@ function EnviarReceber() {
       await gravarConfig("ComunicacaoEquipamento", String(equip));
       await registrarLog(97, `ID ${equip}`);
       log(`Conectando ao equipamento ${nome}...`);
-      const r = await chamar<{ registros: number; ultimo_nsr: unknown; arquivo: string | null }>("rep", "receber", { equipamento_id: equip });
+      const r = await com.executar(() => chamar<{ registros: number; ultimo_nsr: unknown; arquivo: string | null }>("rep", "receber", { equipamento_id: equip }));
       log(`${r.registros ?? 0} registro(s) recebido(s). Último NSR: ${r.ultimo_nsr ?? "-"}`);
       let imp: ResultadoImportacao = {};
       if (r.arquivo && r.registros) {
@@ -83,8 +87,9 @@ function EnviarReceber() {
       await registrarLog(98, `ID ${equip}`);
       await informar("Coleta concluída com êxito" + (imp.rejeitados && imp.arquivo_rejeitados ? `\n\nAs batidas rejeitadas foram gravadas em:\n${imp.arquivo_rejeitados}` : ""));
     } catch (e) {
-      log(`Erro: ${String(e)}`);
-      await mostrarErro(e);
+      log(`${String(e) === "Processo cancelado" ? "" : "Erro: "}${String(e)}`);
+      if (String(e) === "Processo cancelado") await informar("Processo cancelado. Nenhuma batida foi gravada; a próxima coleta recebe tudo de novo.");
+      else await mostrarErro(e);
     } finally { setOcupado(false); }
   }
 
@@ -107,6 +112,7 @@ function EnviarReceber() {
           <textarea className="campo mov-status" readOnly value={status.join("\n")} />
         </div>
       </div>
+      <PainelComunicando comunicacao={com} rotulo="batidas recebidas" />
       <div className="rodape-botoes direita">
         <Botao desabilitado={ocupado} aoClicar={() => void enviar()}>Enviar</Botao>
         <Botao desabilitado={ocupado} aoClicar={() => void receber()}>Receber</Botao>
@@ -152,6 +158,8 @@ function ListaEnvio() {
   const [sel, setSel] = useState(0);
   const [situacao, setSituacao] = useState<"I" | "A" | "E" | "">("");
   const [ocupado, setOcupado] = useState(false);
+  const com = useComunicacao();
+  useEffect(() => janela.aoFechar(() => !com.ativo), [com.ativo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void (async () => {
@@ -193,7 +201,7 @@ function ListaEnvio() {
         const funcionario_ids = grupo.filter((i) => i.f.id != null).map((i) => i.f.id);
         const documentos = grupo.filter((i) => i.f.id == null).map((i) => String(i.f.n_pis ?? ""));
         if (!funcionario_ids.length && !documentos.length) continue;
-        const r = await chamar<{ rejeitados?: Rejeitado[]; erro?: string | null }>("rep", "enviar_funcionarios", { equipamento_id, funcionario_ids, documentos, excluir });
+        const r = await com.executar(() => chamar<{ rejeitados?: Rejeitado[]; erro?: string | null }>("rep", "enviar_funcionarios", { equipamento_id, funcionario_ids, documentos, excluir }));
         rejeitados.push(...(r?.rejeitados ?? []));
         if (r?.erro) throw r.erro;
       }
@@ -222,6 +230,7 @@ function ListaEnvio() {
         <Botao padrao desabilitado={ocupado} aoClicar={() => void enviar()}>Enviar</Botao>
         <Botao desabilitado={ocupado} aoClicar={() => janela.fechar()}>Fechar</Botao>
       </div>
+      <PainelComunicando comunicacao={com} rotulo="funcionários enviados" />
     </div>
   );
 }

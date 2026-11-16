@@ -1,5 +1,6 @@
 // Chamadas ao backend Rust (comandos Tauri).
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export type Registro = Record<string, unknown>;
 
@@ -35,6 +36,29 @@ export function dbProximo(tabela: string, coluna: string): Promise<number> {
 /** Ação de um módulo Rust (crates/ponto-<modulo>): calculo, afd, rep, exportacao, manutencao. */
 export function chamar<T = unknown>(modulo: string, acao: string, args?: Registro): Promise<T> {
   return invoke("chamar", { modulo, acao, args });
+}
+
+/** Andamento de uma operação longa, enviado pelo backend durante `chamar` (evento "progresso"). */
+export type Progresso = {
+  modulo: string;
+  acao: string;
+  texto?: string;
+  /** quantidade feita até agora (registros recebidos, funcionários enviados...) */
+  atual?: number;
+  total?: number | null;
+  /** coleta do relógio: NSR sendo pedido e último NSR que o relógio tem (quando ele informa) */
+  nsr?: number;
+  ultimo_nsr_relogio?: number | null;
+};
+
+/** Escuta o andamento; devolve a função que para de escutar. */
+export function ouvirProgresso(f: (p: Progresso) => void): Promise<() => void> {
+  return listen<Progresso>("progresso", (e) => f(e.payload));
+}
+
+/** Pede o cancelamento da operação longa em andamento (o backend confere entre um passo e outro). */
+export function cancelarOperacao(): Promise<void> {
+  return invoke("cancelar");
 }
 
 /** Resultado do cálculo (mesmo formato da tela Cálculos / do oráculo). */

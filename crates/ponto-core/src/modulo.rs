@@ -7,6 +7,7 @@
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Resultado do cálculo de um funcionário num período — mesmo formato da tela "Cálculos"
 /// do sistema antigo (e do JSON produzido pelo oráculo em `oraculo/`).
@@ -51,6 +52,23 @@ pub struct Contexto<'a> {
     /// Pasta de dados do app (Recebidos/, Rejeitados/, backups...).
     pub pasta_dados: &'a std::path::Path,
     pub calcular: &'a Calcular<'a>,
+    /// Avisa o andamento de uma operação longa à interface, por exemplo
+    /// `{"texto": "Recebendo NSR 120, 15 registro(s)...", "atual": 15}`.
+    pub progresso: &'a (dyn Fn(Value) + 'a),
+    /// Ligado quando o usuário clica em Cancelar; operações longas conferem entre um passo e outro.
+    pub cancelado: &'a AtomicBool,
+}
+
+/// `progresso` que não faz nada (testes, chamadas sem interface).
+pub fn sem_progresso(_: Value) {}
+
+/// `cancelado` que nunca liga (testes, chamadas sem interface).
+pub static NUNCA_CANCELADO: AtomicBool = AtomicBool::new(false);
+
+impl Contexto<'_> {
+    pub fn foi_cancelado(&self) -> bool {
+        self.cancelado.load(Ordering::Relaxed)
+    }
 }
 
 /// Lê um argumento obrigatório de `args`.
