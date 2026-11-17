@@ -142,14 +142,14 @@ export const TOPICOS: Topico[] = [
       { tab: [
         ["Aparência", "Significado"],
         ["Data em vermelho", "Domingo ou feriado"],
-        ["Texto vermelho na célula", "Alteração ainda não salva"],
+        ["Texto vermelho na célula", "Alteração sendo gravada (some em instantes)"],
         ["Sinal ! no canto", "Batida incluída ou alterada à mão; passe o mouse para ver o motivo"],
         ["Hora em azul", "Batida pré-assinalada pelo horário (não veio do relógio)"],
         ["Nome no lugar da hora", "Justificativa lançada naquela posição"],
         ["Linha acinzentada", "Dia de período arquivado ou fora do contrato: não pode ser alterado"],
       ] },
       { t: "Salvar" },
-      "As alterações ficam pendentes (em vermelho) até você clicar em **Salvar**. Se trocar de funcionário, mudar o período ou fechar a janela com alterações pendentes, o sistema pergunta se deseja salvá-las.",
+      "Cada alteração é gravada assim que você a confirma (Enter, motivo informado, justificativa escolhida, marcação feita) e o cálculo é refeito na hora: não é preciso clicar em **Salvar** a cada mudança. Se a gravação falhar, a célula volta ao valor anterior e o sistema mostra o motivo.",
       { t: "Opções" },
       "O botão **Opções** dá acesso a registros que não cabem na grade: **Ajustes Parciais** (abonar ou descontar um trecho do dia com uma justificativa), **Observações** do dia (saem no cartão impresso), **Registros de funções**, **Sobre aviso** e **Horas em Espera**.",
     ],
@@ -161,7 +161,7 @@ export const TOPICOS: Topico[] = [
       "A legislação (Portaria 1510) exige que toda batida incluída, alterada ou excluída à mão tenha um **motivo**. Por isso o sistema sempre pede o motivo antes de aceitar a mudança, e a batida original recebida do relógio continua guardada.",
       { t: "Incluir ou alterar" },
       { l: [
-        "Selecione a célula e digite a hora (por exemplo 0800 ou 08:00) e tecle Enter. Para editar o valor existente, use **F2** ou o menu do botão direito › **Editar**.",
+        "Selecione a célula e digite a hora só com números: os dois-pontos entram sozinhos (0800 vira 08:00). Tecle Enter para confirmar. Para editar o valor existente, use **F2** ou o menu do botão direito › **Editar**.",
         "Na janela **Justificativa de alteração de ponto**, escreva o motivo (por exemplo “esqueceu de bater”) e confirme. Sem motivo, nada é alterado.",
         "O sistema lembra o último motivo digitado para agilizar várias correções seguidas.",
       ] },
@@ -208,7 +208,7 @@ export const TOPICOS: Topico[] = [
         ["Abono 2, 3 e 4", "Horas abonadas que reduzem a carga do dia e aparecem em colunas próprias (os nomes podem ser trocados em Configurações Especiais)."],
         ["Ref.", "Marca que o funcionário reservou refeição no dia."],
       ] },
-      "Essas marcações não pedem motivo, mas também ficam pendentes até **Salvar**. Na tela de Cálculos, o botão direito sobre um dia também marca ou desmarca Compensado, Almoço Livre e Folga.",
+      "Essas marcações não pedem motivo e são gravadas na hora. Na tela de Cálculos, o botão direito sobre um dia também marca ou desmarca Compensado, Almoço Livre e Folga.",
     ],
   },
   {
@@ -237,7 +237,7 @@ export const TOPICOS: Topico[] = [
     tela: ["ponto-diario"], veja: ["editar-batidas", "teclado"],
     blocos: [
       "Em **Relatórios › Ponto Diário** a mesma grade de batidas mostra **todos os funcionários num único dia**. É a forma mais rápida de conferir o dia de ontem, lançar faltas ou corrigir quem esqueceu de bater.",
-      "A edição funciona exatamente como no Cartão Ponto: motivo obrigatório, justificativas com duplo clique, alterações em vermelho até **Salvar**.",
+      "A edição funciona exatamente como no Cartão Ponto: motivo obrigatório, justificativas com duplo clique, e cada alteração é gravada na hora.",
     ],
   },
 

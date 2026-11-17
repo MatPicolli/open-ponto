@@ -15,6 +15,19 @@ test("normalizarHora segue as formas da spec 06 §0.3", () => {
   assert.equal(r.normalizarHora("abc"), null);
 });
 
+test("mascaraHoraDigitando põe os dois-pontos depois de uma hora válida", () => {
+  assert.equal(r.mascaraHoraDigitando("0"), "0");
+  assert.equal(r.mascaraHoraDigitando("08"), "08:");
+  assert.equal(r.mascaraHoraDigitando("0800"), "08:00", "colado de uma vez");
+  assert.equal(r.mascaraHoraDigitando("23"), "23:");
+  assert.equal(r.mascaraHoraDigitando("80"), "80", "80 não é hora: fica para virar 08:00 no 800");
+  assert.equal(r.mascaraHoraDigitando("800"), "800");
+  assert.equal(r.mascaraHoraDigitando("08:3"), "08:3", "já tem dois-pontos");
+  assert.equal(r.mascaraHoraDigitando("Fe"), "Fe", "justificativa não é mexida");
+  // o resultado digitado continua sendo entendido
+  assert.deepEqual(r.interpretarBatida(r.mascaraHoraDigitando("0800"), []), { hora: "08:00" });
+});
+
 test("interpretarBatida aceita prefixo único de justificativa", () => {
   const js = ["Atestad", "Atraso", "Folga"];
   assert.deepEqual(r.interpretarBatida("0800", js), { hora: "08:00" });

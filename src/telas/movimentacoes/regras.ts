@@ -39,6 +39,16 @@ export function interpretarBatida(texto: string, justificativas: string[]): Entr
   return { erro: "Hora inválida" };
 }
 
+/**
+ * Máscara de hora enquanto se digita numa célula de batida (spec 06 §0.3): depois de 2 dígitos que
+ * formam uma hora válida (00–23) entra o ":" — "08" → "08:", "0800" (colado) → "08:00".
+ * Texto com letras (justificativa) e horas acima de 23 ("800" = 08:00) ficam como estão.
+ */
+export function mascaraHoraDigitando(v: string): string {
+  if (!/^\d{2,4}$/.test(v) || Number(v.slice(0, 2)) > 23) return v;
+  return `${v.slice(0, 2)}:${v.slice(2)}`;
+}
+
 /** Quantidade de horas (Ajuste/Abonos). `sinal` aceita negativo. Vazio/zero → null; inválido → undefined. */
 export function normalizarQuantidade(texto: string, sinal: boolean): string | null | undefined {
   const s = texto.replace(/\s/g, "");

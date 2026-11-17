@@ -1,5 +1,5 @@
 // Grade editável de batidas (spec 06 §1.4–§1.10), usada pelo Cartão Ponto (linhas = dias) e pelo
-// Ponto Diário (linhas = funcionários). As alterações ficam pendentes (vermelhas) até "Salvar".
+// Ponto Diário (linhas = funcionários). Cada alteração confirmada é gravada na hora (useEdicao).
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { dbSalvar, type Registro } from "../../api";
@@ -7,7 +7,7 @@ import { avisar, mostrarErro, perguntar, perguntarCancelar } from "../../shell/d
 import { useJanela } from "../../shell/mdi";
 import { registrarLog } from "../../sessao";
 import { type LinhaBatida, type Pendencias, atributosDe, salvarPendencias, tipoPosicao, valorAtual } from "./dados";
-import { POSICOES, TITULOS_POSICAO, ehHora, interpretarBatida, normalizarQuantidade } from "./regras";
+import { POSICOES, TITULOS_POSICAO, ehHora, interpretarBatida, mascaraHoraDigitando, normalizarQuantidade } from "./regras";
 
 export type ColunaGrade = {
   chave: string;
@@ -54,6 +54,33 @@ export function useEdicao(linhas: LinhaBatida[], aposSalvar: () => Promise<void>
       return false;
     }
   }
+
+  // Gravação automática: cada alteração confirmada (hora com motivo, justificativa, marcação, mover)
+  // é gravada na hora — não é preciso clicar em "Salvar" a cada detalhe.
+  const gravando = useRef(false);
+  useEffect(() => {
+    if (gravando.current || !Object.keys(pend).length) return;
+    const lote = pend;
+    gravando.current = true;
+    // Tira da fila só o que foi gravado: uma alteração feita durante a gravação é um objeto novo e fica.
+    const tirar = (gravadas: string[]) =>
+      setPend((p) => Object.fromEntries(Object.entries(p).filter(([k, v]) => !(gravadas.includes(k) && v === lote[k]))));
+    void (async () => {
+      try {
+        await salvarPendencias(ref.current.linhas, lote);
+        await ref.current.aposSalvar(); // recarrega antes de tirar da fila: a célula não pisca o valor antigo
+        tirar(Object.keys(lote));
+      } catch (x) {
+        // Falhou: desfaz na tela o que não foi gravado (o banco não mudou) e avisa; sem repetir sozinho.
+        const { gravadas = [], erro = x } = x as { gravadas?: string[]; erro?: unknown };
+        tirar(Object.keys(lote));
+        await ref.current.aposSalvar();
+        await mostrarErro(gravadas.length ? erro : `Não foi possível gravar a alteração:\n${erro}`);
+      } finally {
+        gravando.current = false;
+      }
+    })();
+  }, [pend]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function podeProsseguir(): Promise<boolean> {
     if (!Object.keys(ref.current.pend).length) return true;
@@ -406,6 +433,12 @@ export function GradeBatidas(p: {
         {emEdicao ? (
           <input className="mv-editor" autoFocus defaultValue={editando!.texto} maxLength={col.tipo === "texto" ? col.tamanho ?? 50 : 10}
             onFocus={(e) => { const n = e.target.value.length; e.target.setSelectionRange(editando!.tudo ? 0 : n, n); }}
+            onInput={(e) => {
+              // Só ao inserir: apagar com Backspace continua tirando os dois-pontos.
+              if (col.tipo !== "batida" || !(e.nativeEvent as InputEvent).inputType?.startsWith("insert")) return;
+              const v = mascaraHoraDigitando(e.currentTarget.value);
+              if (v !== e.currentTarget.value) e.currentTarget.value = v;
+            }}
             onKeyDown={(e) => {
               e.stopPropagation();
               const alvo = e.currentTarget.value;
