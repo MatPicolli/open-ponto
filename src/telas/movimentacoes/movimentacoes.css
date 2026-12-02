@@ -68,3 +68,6 @@
 .mov-lista { overflow: auto; background: #fff; border: 1px solid var(--borda-painel); }
 .mov-lista div { padding: 1px 4px; cursor: default; }
 .mov-lista div.sel { background: var(--mv-sel); }
+/* Ctrl+arrastar: destino tracejado e cursor de mover */
+.mov-grade.mv-movendo, .mov-grade.mv-movendo * { cursor: move !important; }
+.mov-grade .mv-destino { position: absolute; z-index: 1; border: 2px dashed #1f5fa8; box-sizing: border-box; pointer-events: none; }

@@ -127,15 +127,116 @@ test("numeroBr", () => {
   assert.equal(r.fmtNumero(40), "40,00");
 });
 
-test("gruposSalvar: alterações sem motivo primeiro, depois uma chamada por motivo", () => {
-  const g = r.gruposSalvar({
-    valores: { saida1: "12:00", fdados_saida1: 7, entrada1: "08:00", saida2: null, compensado: 1 },
-    motivos: { entrada1: "Relógio parado", saida2: "Relógio parado" },
+test("lerColagem entende texto de planilha (TAB e quebras do Windows)", () => {
+  assert.deepEqual(r.lerColagem("08:00\t12:00\r\n13:30\t18:00\r\n"), [["08:00", "12:00"], ["13:30", "18:00"]]);
+  assert.deepEqual(r.lerColagem("Feriado"), [["Feriado"]]);
+  assert.deepEqual(r.lerColagem("08:00\t\t18:00"), [["08:00", "", "18:00"]], "célula vazia no meio é mantida");
+});
+
+test("destinosColagem: um valor preenche a seleção; um bloco cola a partir do canto e corta na borda", () => {
+  const sel = { l0: 2, c0: 1, l1: 4, c1: 1 };
+  assert.deepEqual(r.destinosColagem([["Feriado"]], sel, 30, 10).map((d) => [d.l, d.c, d.texto]),
+    [[2, 1, "Feriado"], [3, 1, "Feriado"], [4, 1, "Feriado"]]);
+  const bloco = [["08:00", "12:00"], ["13:30", "18:00"]];
+  assert.deepEqual(r.destinosColagem(bloco, { l0: 5, c0: 0, l1: 5, c1: 0 }, 30, 10).map((d) => [d.l, d.c, d.texto]),
+    [[5, 0, "08:00"], [5, 1, "12:00"], [6, 0, "13:30"], [6, 1, "18:00"]]);
+  // na última linha / última coluna o excesso é descartado
+  assert.deepEqual(r.destinosColagem(bloco, { l0: 29, c0: 9, l1: 29, c1: 9 }, 30, 10).map((d) => [d.l, d.c]), [[29, 9]]);
+});
+
+test("trocarPosicoes troca a hora e a origem dela entre duas colunas", () => {
+  const linha = { entrada2: "13:30", fdados_entrada2: 7, equip_entrada2: 2, bac_entrada2: "13:30", auto_entrada2: 0, saida2: null };
+  const t = r.trocarPosicoes((c) => linha[c], "entrada2", "saida2");
+  assert.deepEqual(t, {
+    entrada2: null, fdados_entrada2: null, equip_entrada2: null, bac_entrada2: null, auto_entrada2: 0,
+    saida2: "13:30", fdados_saida2: 7, equip_saida2: 2, bac_saida2: "13:30", auto_saida2: 0,
   });
-  assert.deepEqual(g, [
-    { valores: { saida1: "12:00", fdados_saida1: 7, compensado: 1 } },
-    { valores: { entrada1: "08:00", saida2: null }, motivo: "Relógio parado" },
-  ]);
+});
+
+// Grade de teste: matriz de valores; "trocar" troca, "valor" grava (como as pendências fariam no Salvar).
+function grade(m, tipos, bloqueado = () => null) {
+  return { linhas: m.length, colunas: tipos.length, tipo: (c) => tipos[c], ler: (l, c) => m[l][c], bloqueio: bloqueado };
+}
+function aplicar(m, plano) {
+  const g = m.map((l) => [...l]);
+  for (const p of plano.passos) {
+    if (p.tipo === "trocar") [g[p.l][p.de], g[p.l][p.para]] = [g[p.l][p.para], g[p.l][p.de]];
+    else g[p.l][p.c] = p.valor;
+  }
+  return g;
+}
+const B = ["batida", "batida", "batida", "batida"];
+
+test("planejarMovimento: batidas na mesma linha trocam em ordem de memmove, sem perder nada", () => {
+  const m = [["08:00", "12:00", "13:00", null]];
+  const dir = r.planejarMovimento({ l0: 0, l1: 0, c0: 0, c1: 1 }, 0, 1, grade(m, B));
+  assert.deepEqual(dir.passos.map((p) => [p.de, p.para]), [[1, 2], [0, 1]], "a da direita anda primeiro");
+  assert.deepEqual(aplicar(m, dir), [["13:00", "08:00", "12:00", null]], "o que estava no destino vai para a origem liberada");
+  const esq = r.planejarMovimento({ l0: 0, l1: 0, c0: 1, c1: 2 }, 0, 1, grade(m, B));
+  assert.deepEqual(aplicar(m, esq), [["08:00", null, "12:00", "13:00"]]);
+  assert.ok(esq.passos.every((p) => p.tipo === "trocar"), "mesma linha não pede motivo");
+  // duas células vazias não geram troca
+  assert.equal(r.planejarMovimento({ l0: 0, l1: 0, c0: 3, c1: 3 }, 0, -1, grade([[null, null, null, null]], B)).passos.length, 0);
+});
+
+test("planejarMovimento: batida para outro dia vira exclusão + inclusão manual com motivo", () => {
+  const m = [["08:00", "Feriado"], [null, null]];
+  const p = r.planejarMovimento({ l0: 0, l1: 0, c0: 0, c1: 1 }, 1, 0, grade(m, ["batida", "batida"]));
+  assert.deepEqual(aplicar(m, p), [[null, null], ["08:00", "Feriado"]]);
+  const v = p.passos.map((x) => [x.l, x.c, x.valor, x.comHora, x.incluiu]);
+  assert.deepEqual(v, [[1, 0, "08:00", true, true], [1, 1, "Feriado", false, false], [0, 0, null, true, false], [0, 1, null, false, false]]);
+  assert.deepEqual(p.passos[0].de, { l: 0, c: 0 });
+  // justificativa sobre uma hora: a hora é apagada, então pede motivo
+  const s = r.planejarMovimento({ l0: 0, l1: 0, c0: 1, c1: 1 }, 1, -1, grade([[null, "Folga"], ["07:00", null]], ["batida", "batida"]));
+  assert.deepEqual(s.passos.map((x) => [x.valor, x.antigo, x.comHora]), [["Folga", "07:00", true], [null, "Folga", false]]);
+});
+
+test("planejarMovimento: retângulos sobrepostos leem a origem antes de escrever", () => {
+  const m = [["a"], ["b"], [null]];
+  const p = r.planejarMovimento({ l0: 0, l1: 1, c0: 0, c1: 0 }, 1, 0, grade(m, ["texto"]));
+  assert.deepEqual(aplicar(m, p), [[null], ["a"], ["b"]]);
+  // check: destino recebe a marca, origem vira 0
+  const c = r.planejarMovimento({ l0: 0, l1: 0, c0: 0, c1: 0 }, 1, 0, grade([[1], [0]], ["check:folga"]));
+  assert.deepEqual(aplicar([[1], [0]], c), [[0], [1]]);
+});
+
+test("planejarMovimento: todas as combinações numa linha e entre linhas — destino recebe a origem, nada some nem duplica", () => {
+  for (let bits = 0; bits < 16; bits++) {
+    const linha = [0, 1, 2, 3].map((i) => (bits & (1 << i) ? `0${i}:00` : null));
+    for (let c0 = 0; c0 < 4; c0++) for (let c1 = c0; c1 < 4; c1++) for (let dc = -c0; c1 + dc < 4; dc++) {
+      const caso = `${linha} [${c0}..${c1}] ${dc}`;
+      // mesma linha (inclusive duas linhas iguais de uma vez)
+      const m = [linha, linha];
+      const g = aplicar(m, r.planejarMovimento({ l0: 0, l1: 1, c0, c1 }, 0, dc, grade(m, B)));
+      for (const l of [0, 1]) {
+        for (let c = c0; c <= c1; c++) assert.equal(g[l][c + dc], linha[c], caso);
+        assert.deepEqual([...g[l]].filter(Boolean).sort(), linha.filter(Boolean).sort(), caso);
+      }
+      // outra linha: destino = origem, origem que não é destino fica vazia, o resto não muda
+      for (const dl of [-1, 1]) {
+        const n = [linha, ["x", "y", null, "z"]];
+        const de = dl > 0 ? 0 : 1, l = de + dl;
+        const h = aplicar(n, r.planejarMovimento({ l0: de, l1: de, c0, c1 }, dl, dc, grade(n, B)));
+        for (let c = 0; c < 4; c++) {
+          const dentro = c - dc >= c0 && c - dc <= c1;
+          assert.equal(h[l][c], dentro ? n[de][c - dc] : n[l][c], caso);
+          assert.equal(h[de][c], c >= c0 && c <= c1 ? null : n[de][c], caso);
+        }
+      }
+    }
+  }
+});
+
+test("planejarMovimento recusa tipo diferente, coluna calculada, bloqueio e fora da grade", () => {
+  const m = [["08:00", 1, 0, "x"]];
+  const tipos = ["batida", "check:comp", "check:folga", "calc"];
+  assert.match(r.planejarMovimento({ l0: 0, l1: 0, c0: 0, c1: 0 }, 0, 1, grade(m, tipos)).erro, /mesmo tipo/);
+  assert.match(r.planejarMovimento({ l0: 0, l1: 0, c0: 1, c1: 1 }, 0, 1, grade(m, tipos)).erro, /mesmo tipo/, "Comp não vira Folga");
+  assert.match(r.planejarMovimento({ l0: 0, l1: 0, c0: 3, c1: 3 }, 0, -1, grade(m, tipos)).erro, /mesmo tipo/);
+  assert.match(r.planejarMovimento({ l0: 0, l1: 0, c0: 0, c1: 0 }, 1, 0, grade(m, tipos)).erro, /fora da grade/);
+  const arq = grade([["08:00"], [null]], ["batida"], (l) => (l === 1 ? "Dia arquivado." : null));
+  assert.deepEqual(r.planejarMovimento({ l0: 0, l1: 0, c0: 0, c1: 0 }, 1, 0, arq), { erro: "Dia arquivado." });
+  assert.deepEqual(r.planejarMovimento({ l0: 0, l1: 0, c0: 0, c1: 0 }, 0, 0, grade(m, tipos)), { passos: [] });
 });
 
 test("foraTolerancia (spec 06 §3.4): direção da tolerância, dia sem carga e justificativa", () => {

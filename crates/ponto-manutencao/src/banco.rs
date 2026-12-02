@@ -49,10 +49,13 @@ pub fn info(ctx: &Contexto) -> Result<Value, String> {
 }
 
 /// Cópia consistente do banco aberto (VACUUM INTO), sobrescrevendo `destino` se pedido.
-fn copiar(cn: &Connection, destino: &Path) -> Result<(), String> {
+pub(crate) fn copiar(cn: &Connection, destino: &Path) -> Result<(), String> {
     let tmp = PathBuf::from(format!("{}.tmp", destino.display()));
     let _ = std::fs::remove_file(&tmp);
-    cn.execute("VACUUM INTO ?1", [tmp.display().to_string()]).map_err(erro)?;
+    cn.execute("VACUUM INTO ?1", [tmp.display().to_string()]).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        erro(e)
+    })?;
     std::fs::rename(&tmp, destino).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("não foi possível gravar {}: {e}", destino.display())
@@ -124,7 +127,7 @@ pub fn backup(ctx: &Contexto, args: &Value) -> Result<Value, String> {
     Ok(json!({ "arquivo": arquivo.display().to_string() }))
 }
 
-fn gravar_config(cn: &Connection, nome: &str, valor: &str) -> Result<(), String> {
+pub(crate) fn gravar_config(cn: &Connection, nome: &str, valor: &str) -> Result<(), String> {
     if cn.execute("UPDATE configs SET valor = ?2 WHERE nome = ?1", [nome, valor]).map_err(erro)? == 0 {
         cn.execute("INSERT INTO configs (nome, valor) VALUES (?1, ?2)", [nome, valor]).map_err(erro)?;
     }

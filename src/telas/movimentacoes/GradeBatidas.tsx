@@ -1,13 +1,14 @@
 // Grade editável de batidas (spec 06 §1.4–§1.10), usada pelo Cartão Ponto (linhas = dias) e pelo
-// Ponto Diário (linhas = funcionários). Cada alteração confirmada é gravada na hora (useEdicao).
+// Ponto Diário (linhas = funcionários). As alterações ficam pendentes (vermelhas) até "Salvar"; dá para
+// misturar quantas quiser no mesmo dia, elas são gravadas na ordem em que foram feitas.
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { dbSalvar, type Registro } from "../../api";
 import { avisar, mostrarErro, perguntar, perguntarCancelar } from "../../shell/dialogos";
 import { useJanela } from "../../shell/mdi";
 import { registrarLog } from "../../sessao";
-import { type LinhaBatida, type Pendencias, atributosDe, salvarPendencias, tipoPosicao, valorAtual } from "./dados";
-import { POSICOES, TITULOS_POSICAO, ehHora, interpretarBatida, mascaraHoraDigitando, normalizarQuantidade } from "./regras";
+import { type ErroSalvar, type LinhaBatida, type Pendencias, salvarPendencias, tipoPosicao, valorAtual } from "./dados";
+import { type Operacao, POSICOES, type Retangulo, TITULOS_POSICAO, destinosColagem, ehHora, interpretarBatida, lerColagem, mascaraHoraDigitando, normalizarQuantidade, planejarMovimento, trocarPosicoes } from "./regras";
 
 export type ColunaGrade = {
   chave: string;
@@ -47,40 +48,19 @@ export function useEdicao(linhas: LinhaBatida[], aposSalvar: () => Promise<void>
       await ref.current.aposSalvar();
       return true;
     } catch (x) {
-      const { gravadas = [], erro = x } = x as { gravadas?: string[]; erro?: unknown };
-      setPend((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !gravadas.includes(k))));
+      const { gravadas = [], parcial, erro = x } = x as Partial<ErroSalvar>;
+      // Tira o que já foi gravado (dias inteiros e, no dia que falhou, as operações já aplicadas),
+      // para um novo "Salvar" não aplicar de novo.
+      setPend((p) => {
+        const r = Object.fromEntries(Object.entries(p).filter(([k]) => !gravadas.includes(k)));
+        if (parcial && r[parcial.chave]) r[parcial.chave] = { ...r[parcial.chave], ops: r[parcial.chave].ops.slice(parcial.aplicadas) };
+        return r;
+      });
       await mostrarErro(erro);
-      if (gravadas.length) await ref.current.aposSalvar();
+      if (gravadas.length || parcial) await ref.current.aposSalvar();
       return false;
     }
   }
-
-  // Gravação automática: cada alteração confirmada (hora com motivo, justificativa, marcação, mover)
-  // é gravada na hora — não é preciso clicar em "Salvar" a cada detalhe.
-  const gravando = useRef(false);
-  useEffect(() => {
-    if (gravando.current || !Object.keys(pend).length) return;
-    const lote = pend;
-    gravando.current = true;
-    // Tira da fila só o que foi gravado: uma alteração feita durante a gravação é um objeto novo e fica.
-    const tirar = (gravadas: string[]) =>
-      setPend((p) => Object.fromEntries(Object.entries(p).filter(([k, v]) => !(gravadas.includes(k) && v === lote[k]))));
-    void (async () => {
-      try {
-        await salvarPendencias(ref.current.linhas, lote);
-        await ref.current.aposSalvar(); // recarrega antes de tirar da fila: a célula não pisca o valor antigo
-        tirar(Object.keys(lote));
-      } catch (x) {
-        // Falhou: desfaz na tela o que não foi gravado (o banco não mudou) e avisa; sem repetir sozinho.
-        const { gravadas = [], erro = x } = x as { gravadas?: string[]; erro?: unknown };
-        tirar(Object.keys(lote));
-        await ref.current.aposSalvar();
-        await mostrarErro(gravadas.length ? erro : `Não foi possível gravar a alteração:\n${erro}`);
-      } finally {
-        gravando.current = false;
-      }
-    })();
-  }, [pend]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function podeProsseguir(): Promise<boolean> {
     if (!Object.keys(ref.current.pend).length) return true;
@@ -118,8 +98,10 @@ export function GradeBatidas(p: {
   const [combo, setCombo] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [dica, setDica] = useState<{ x: number; y: number; titulo: string; texto: string } | null>(null);
-  const [pos, setPos] = useState<{ mover?: CSSProperties; combo?: CSSProperties }>({});
+  const [pos, setPos] = useState<{ mover?: CSSProperties; combo?: CSSProperties; destino?: CSSProperties }>({});
   const arrastando = useRef(false);
+  /** Ctrl+arrastar: retângulo de origem, célula onde começou e deslocamento atual. */
+  const [arrasto, setArrasto] = useState<{ r: Retangulo; l: number; c: number; dl: number; dc: number } | null>(null);
 
   const batidas = colunas.map((c, i) => (c.tipo === "batida" ? i : -1)).filter((i) => i >= 0);
   const valor = (l: LinhaBatida, col: string) => valorAtual(l, p.pend, col);
@@ -156,32 +138,21 @@ export function GradeBatidas(p: {
 
   // ---------- alterações pendentes ----------
 
-  const temMotivo = (l: LinhaBatida) => Object.keys(p.pend[l.chave]?.motivos ?? {}).length > 0;
-  const temMovimento = (l: LinhaBatida) => Object.keys(p.pend[l.chave]?.valores ?? {}).some((k) => k.startsWith("fdados_"));
-
-  function alterar(l: LinhaBatida, valores: Record<string, unknown>, motivo?: string, incluiu = false) {
+  /** Guarda uma alteração pendente: `valores` é como a linha passa a aparecer; `op` é o que gravar no Salvar. */
+  function registrar(l: LinhaBatida, valores: Record<string, unknown>, op: Operacao, incluiu = false) {
     p.setPend((ant) => {
-      const atual = ant[l.chave] ?? { valores: {}, motivos: {} };
-      const motivos = { ...atual.motivos };
-      for (const k of Object.keys(valores)) {
-        if (motivo !== undefined && POSICOES.includes(k)) motivos[k] = motivo;
-        else if (POSICOES.includes(k)) delete motivos[k];
-      }
-      return { ...ant, [l.chave]: { valores: { ...atual.valores, ...valores }, motivos, incluiu: atual.incluiu || incluiu } };
+      const atual = ant[l.chave] ?? { valores: {}, ops: [] };
+      return { ...ant, [l.chave]: { valores: { ...atual.valores, ...valores }, ops: [...atual.ops, op], incluiu: atual.incluiu || incluiu } };
     });
   }
+  const alterar = (l: LinhaBatida, valores: Record<string, unknown>, motivo?: string, incluiu = false) =>
+    registrar(l, valores, { tipo: "valores", valores, motivo }, incluiu);
 
   async function pedirMotivo(titulo: string, l: LinhaBatida, horas: string[], tipo: string, inicial = ultimoMotivo): Promise<string | undefined> {
     const m = await janela.abrirModal<string>("mov:motivo", { titulo, registro: `${ddmmaa(l.dia)} - ${horas.join(", ")}`, tipo, motivo: inicial });
     if (m) ultimoMotivo = m;
     foco();
     return m;
-  }
-
-  async function exigirSemMistura(l: LinhaBatida, movendo: boolean): Promise<boolean> {
-    if (movendo ? !temMotivo(l) : !temMovimento(l)) return true;
-    await avisar("Salve as alterações deste dia antes de continuar.");
-    return false;
   }
 
   async function confirmarEdicao(cel: Cel, texto: string): Promise<Resultado> {
@@ -194,7 +165,6 @@ export function GradeBatidas(p: {
       if ("justificativa" in ent) { await aplicarJustificativa([cel], ent.justificativa); return "ok"; }
       const antigo = valor(l, col.chave);
       if (ent.hora === antigo) return "ok";
-      if (!(await exigirSemMistura(l, false))) return "cancelado";
       const alteracao = ehHora(antigo);
       const motivo = await pedirMotivo(alteracao ? "Informe o motivo da alteração" : "Informe o motivo da inclusão manual", l, [ent.hora],
         alteracao ? `Alteração (de ${antigo} para ${ent.hora})` : "Inclusão manual");
@@ -213,7 +183,6 @@ export function GradeBatidas(p: {
     const alvos = cels.filter((x) => x.c >= 0 && bloqueio(linhas[x.l], x.c) === null && colunas[x.c].tipo !== "calc");
     if (!alvos.length) return void podeEditar(linhas[cels[0]?.l], cels[0]?.c ?? -1);
     const comHora = alvos.filter((x) => colunas[x.c].tipo === "batida" && ehHora(valor(linhas[x.l], colunas[x.c].chave)));
-    for (const x of comHora) if (!(await exigirSemMistura(linhas[x.l], false))) return;
     let motivo: string | undefined;
     if (comHora.length) {
       const l0 = linhas[comHora[0].l];
@@ -242,7 +211,6 @@ export function GradeBatidas(p: {
     const comHora = alvos.filter((x) => ehHora(valor(linhas[x.l], colunas[x.c].chave)));
     let motivo: string | undefined;
     if (comHora.length) {
-      for (const x of comHora) if (!(await exigirSemMistura(linhas[x.l], false))) return;
       const horas = comHora.map((x) => String(valor(linhas[x.l], colunas[x.c].chave)));
       const texto = horas.length === 1 ? `A batida ${horas[0]} será substituída pela justificativa. Continuar?` : `As batidas ${horas.join(", ")} serão substituídas pela justificativa. Continuar?`;
       if (!(await perguntar(texto))) return;
@@ -271,16 +239,8 @@ export function GradeBatidas(p: {
     const l = linhas[sel.l];
     const i = batidas.indexOf(sel.c), j = batidas[i + dir];
     if (i < 0 || j === undefined || !podeEditar(l, sel.c)) return;
-    if (!(await exigirSemMistura(l, true))) return;
     const a = colunas[sel.c].chave, b = colunas[j].chave;
-    const mudancas: Record<string, unknown> = {};
-    [a, ...atributosDe(a)].forEach((ca, k) => {
-      const cb = [b, ...atributosDe(b)][k];
-      // auto_* é NOT NULL no banco.
-      mudancas[ca] = valor(l, cb) ?? (k === 4 ? 0 : null);
-      mudancas[cb] = valor(l, ca) ?? (k === 4 ? 0 : null);
-    });
-    alterar(l, mudancas);
+    registrar(l, trocarPosicoes((c) => valor(l, c), a, b), { tipo: "mover", de: a, para: b });
     ir(sel.l, j);
   }
 
@@ -327,9 +287,143 @@ export function GradeBatidas(p: {
     }
   }
 
+  // ---------- copiar e colar (Ctrl+C / Ctrl+V) ----------
+
+  /** Texto de uma célula como aparece na grade (é o que vai para a área de transferência). */
+  function textoDe(l: LinhaBatida, c: number): string {
+    if (c < 0) return l.rotulo;
+    const col = colunas[c], v = valor(l, col.chave);
+    if (col.tipo === "check") return v ? "X" : "";
+    if (col.tipo === "calc") return l.calc?.[c - colunas.findIndex((x) => x.tipo === "calc")] ?? "";
+    return v === null || v === undefined ? "" : String(v);
+  }
+
+  const retangulo = () => ({ l0: Math.min(sel.l, ancora.l), l1: Math.max(sel.l, ancora.l), c0: Math.min(sel.c, ancora.c), c1: Math.max(sel.c, ancora.c) });
+
+  function copiar(e: React.ClipboardEvent) {
+    if (editando || combo || !linhas.length) return; // no editor da célula vale o copiar normal do texto
+    e.preventDefault();
+    const r = retangulo();
+    const texto: string[] = [];
+    for (let l = r.l0; l <= r.l1; l++) {
+      const cols: string[] = [];
+      for (let c = r.c0; c <= r.c1; c++) cols.push(textoDe(linhas[l], c));
+      texto.push(cols.join("\t"));
+    }
+    e.clipboardData.setData("text/plain", texto.join("\r\n"));
+  }
+
+  /** Cada valor colado vale como se tivesse sido digitado na célula; batidas pedem um motivo só para a colagem toda. */
+  async function colar(e: React.ClipboardEvent) {
+    if (editando || combo || p.somenteLeitura || !linhas.length) return;
+    e.preventDefault();
+    const conteudo = e.clipboardData.getData("text/plain");
+    if (!conteudo) return;
+    type Plano = { l: LinhaBatida; col: string; valor: unknown; comHora?: boolean; incluiu?: boolean };
+    const planos: Plano[] = [];
+    let ignoradas = 0;
+    for (const d of destinosColagem(lerColagem(conteudo), retangulo(), linhas.length, colunas.length)) {
+      const l = linhas[d.l], col = colunas[d.c];
+      if (d.c < 0 || !col || col.tipo === "calc" || bloqueio(l, d.c) !== null) { ignoradas++; continue; }
+      const t = d.texto.trim(), antigo = valor(l, col.chave);
+      if (col.tipo === "batida") {
+        if (t === "") {
+          if (antigo !== null && antigo !== "") planos.push({ l, col: col.chave, valor: null, comHora: ehHora(antigo) });
+          continue;
+        }
+        const ent = interpretarBatida(t, p.justificativas);
+        if ("erro" in ent) { ignoradas++; continue; }
+        const novo = "hora" in ent ? ent.hora : ent.justificativa;
+        if (novo !== antigo) planos.push({ l, col: col.chave, valor: novo, comHora: ehHora(antigo) || "hora" in ent, incluiu: "hora" in ent && !ehHora(antigo) });
+      } else if (col.tipo === "check") {
+        const v = /^(x|1|s|sim)$/i.test(t) ? 1 : t === "" || t === "0" ? 0 : undefined;
+        if (v === undefined) ignoradas++;
+        else planos.push({ l, col: col.chave, valor: v });
+      } else if (col.tipo === "texto") {
+        planos.push({ l, col: col.chave, valor: t.slice(0, col.tamanho ?? 50) || null });
+      } else {
+        const q = normalizarQuantidade(t, col.tipo === "qtdSinal");
+        if (q === undefined) ignoradas++;
+        else planos.push({ l, col: col.chave, valor: q });
+      }
+    }
+    const avisoIgnoradas = ignoradas ? `${ignoradas} célula(s) não receberam a colagem (dia bloqueado, coluna calculada ou valor inválido).` : "";
+    if (!planos.length) { if (avisoIgnoradas) await avisar(avisoIgnoradas); return; }
+    // Portaria 1510: batida incluída, alterada ou apagada exige motivo — um só para toda a colagem.
+    const comHora = planos.filter((x) => x.comHora);
+    let motivo: string | undefined;
+    if (comHora.length) {
+      const resumo = comHora.slice(0, 6).map((x) => `${ddmmaa(x.l.dia)} ${x.valor ?? "(apagar)"}`).join(", ") + (comHora.length > 6 ? ", ..." : "");
+      motivo = await janela.abrirModal<string>("mov:motivo", { titulo: "Informe o motivo das alterações", registro: resumo, tipo: `Colagem de ${comHora.length} batida(s)`, motivo: ultimoMotivo });
+      foco();
+      if (!motivo) return;
+      ultimoMotivo = motivo;
+    }
+    for (const x of planos) alterar(x.l, { [x.col]: x.valor }, x.comHora ? motivo : undefined, x.incluiu);
+    if (avisoIgnoradas) await avisar(avisoIgnoradas);
+    foco();
+  }
+
+  // ---------- mover com Ctrl+arrastar ----------
+
+  /** Deslocamento até a célula sob o mouse, limitado para o destino caber na grade (e não cair na coluna de rótulo). */
+  const deslocar = (a: NonNullable<typeof arrasto>, l: number, c: number) => ({
+    ...a,
+    dl: Math.max(-a.r.l0, Math.min(linhas.length - 1 - a.r.l1, l - a.l)),
+    dc: Math.max(-a.r.c0, Math.min(colunas.length - 1 - a.r.c1, c - a.c)),
+  });
+
+  async function executarMovimento({ r, dl, dc }: NonNullable<typeof arrasto>) {
+    if (!dl && !dc) return;
+    const plano = planejarMovimento(r, dl, dc, {
+      linhas: linhas.length, colunas: colunas.length,
+      tipo: (c) => (colunas[c].tipo === "check" ? `check:${colunas[c].chave}` : colunas[c].tipo),
+      ler: (l, c) => valor(linhas[l], colunas[c].chave),
+      bloqueio: (l, c) => bloqueio(linhas[l], c),
+    });
+    if ("erro" in plano) { if (plano.erro) await avisar(plano.erro); return foco(); }
+    // Portaria 1510: batida que muda de dia/funcionário é exclusão + inclusão manual — um motivo para o movimento todo.
+    const comHora = plano.passos.filter((x) => x.tipo === "valor" && x.comHora);
+    let motivo: string | undefined;
+    if (comHora.length) {
+      const rot = (l: number) => (linhas[0].dia === linhas[linhas.length - 1].dia ? linhas[l].rotulo : ddmmaa(linhas[l].dia));
+      const itens = comHora.flatMap((x) => x.tipo !== "valor" ? [] : x.de
+        ? [`${rot(x.de.l)} ${x.valor ?? "(vazio)"} → ${rot(x.l)}${ehHora(x.antigo) ? ` (substitui ${x.antigo})` : ""}`]
+        : comHora.some((y) => y.tipo === "valor" && y.de?.l === x.l && y.de.c === x.c) ? [] : [`${rot(x.l)} ${x.antigo} (apagar)`]);
+      motivo = await janela.abrirModal<string>("mov:motivo", { titulo: "Informe o motivo da movimentação", registro: itens.slice(0, 6).join(", ") + (itens.length > 6 ? ", ..." : ""), tipo: `Movimentação de ${itens.length} batida(s)`, motivo: ultimoMotivo });
+      foco();
+      if (!motivo) return;
+      ultimoMotivo = motivo;
+    }
+    // p.pend só muda no próximo render: as trocas seguidas leem umas às outras por aqui.
+    const local = new Map<string, unknown>();
+    const ler = (l: LinhaBatida, col: string) => { const k = `${l.chave}|${col}`; return local.has(k) ? local.get(k) : valor(l, col); };
+    for (const x of plano.passos) {
+      const l = linhas[x.l];
+      if (x.tipo === "trocar") {
+        const de = colunas[x.de].chave, para = colunas[x.para].chave;
+        const v = trocarPosicoes((c) => ler(l, c), de, para);
+        for (const [c, y] of Object.entries(v)) local.set(`${l.chave}|${c}`, y);
+        registrar(l, v, { tipo: "mover", de, para });
+      } else alterar(l, { [colunas[x.c].chave]: x.valor }, x.comHora ? motivo : undefined, x.incluiu);
+    }
+    setAncora({ l: r.l0 + dl, c: r.c0 + dc });
+    setSel({ l: r.l1 + dl, c: r.c1 + dc });
+    foco();
+  }
+
+  // Soltar fora da grade cancela (dentro dela o onMouseUp da grade executa antes).
+  useEffect(() => {
+    if (!arrasto) return;
+    const cancelar = () => setArrasto(null);
+    window.addEventListener("mouseup", cancelar);
+    return () => window.removeEventListener("mouseup", cancelar);
+  }, [arrasto]);
+
   // ---------- teclado e mouse ----------
 
   function tecla(e: React.KeyboardEvent) {
+    if (arrasto) { if (e.key === "Escape") setArrasto(null); return e.preventDefault(); }
     if (editando || combo) return;
     const pagina = Math.max(1, Math.floor((caixa.current?.clientHeight ?? 300) / 20) - 2);
     const k = e.key, sh = e.shiftKey;
@@ -356,12 +450,24 @@ export function GradeBatidas(p: {
   }
 
   function clicar(e: React.MouseEvent, cel: Cel) {
-    if (e.button === 2 && selecionada(cel.l, cel.c)) return;
+    if (arrasto || (e.button === 2 && selecionada(cel.l, cel.c))) return;
     if (editando) return;
     setCombo(false);
+    // Ctrl+arrastar move a seleção (ou só a célula clicada, se ela está fora da seleção); a coluna de rótulo fica.
+    if (e.button === 0 && e.ctrlKey && !p.somenteLeitura) {
+      const r = selecionada(cel.l, cel.c) ? retangulo() : { l0: cel.l, l1: cel.l, c0: cel.c, c1: cel.c };
+      if (!selecionada(cel.l, cel.c)) { setSel(cel); setAncora(cel); }
+      if (r.c1 >= 0) { arrastando.current = false; return setArrasto({ r: { ...r, c0: Math.max(0, r.c0) }, l: cel.l, c: cel.c, dl: 0, dc: 0 }); }
+    }
     if (e.shiftKey) setSel(cel);
     else { setSel(cel); setAncora(cel); }
     arrastando.current = e.button === 0;
+  }
+
+  /** Mouse entrando numa célula: estende a seleção (arrastar) ou move o destino (Ctrl+arrastar). */
+  function entrar(e: React.MouseEvent, cel: Cel) {
+    if (arrasto) setArrasto(e.buttons & 1 ? deslocar(arrasto, cel.l, cel.c) : null);
+    else if (arrastando.current && e.buttons === 1) setSel(cel);
   }
 
   function duploClique(cel: Cel) {
@@ -386,11 +492,22 @@ export function GradeBatidas(p: {
     const unica = sel.l === ancora.l && sel.c === ancora.c;
     const conteudo = col?.tipo === "batida" && !!valor(l, col.chave);
     setPos({
-      mover: unica && conteudo && !editando && !combo && bloqueio(l, sel.c) === null ? { left: td.offsetLeft + td.offsetWidth / 2 - 20, top: Math.max(0, td.offsetTop - 18) } : undefined,
+      mover: unica && conteudo && !editando && !combo && !arrasto && bloqueio(l, sel.c) === null ? { left: td.offsetLeft + td.offsetWidth / 2 - 20, top: Math.max(0, td.offsetTop - 18) } : undefined,
       combo: combo ? { left: td.offsetLeft, top: td.offsetTop + td.offsetHeight } : undefined,
+      destino: moldura(),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel, ancora, editando, combo, linhas, p.pend]);
+  }, [sel, ancora, editando, combo, linhas, p.pend, arrasto]);
+
+  /** Contorno tracejado do destino do Ctrl+arrastar, da primeira à última célula. */
+  function moldura(): CSSProperties | undefined {
+    if (!arrasto) return;
+    const { r, dl, dc } = arrasto;
+    const td = (l: number, c: number) => caixa.current?.querySelector<HTMLElement>(`[data-k="${l}:${c}"]`);
+    const a = td(r.l0 + dl, r.c0 + dc), b = td(r.l1 + dl, r.c1 + dc);
+    if (!a || !b) return;
+    return { left: a.offsetLeft, top: a.offsetTop, width: b.offsetLeft + b.offsetWidth - a.offsetLeft, height: b.offsetTop + b.offsetHeight - a.offsetTop };
+  }
 
   // ---------- renderização ----------
 
@@ -420,7 +537,7 @@ export function GradeBatidas(p: {
       <td key={ci} data-k={`${li}:${ci}`} className={cls.join(" ")}
         onMouseDown={(e) => clicar(e, { l: li, c: ci })}
         onMouseEnter={(e) => {
-          if (arrastando.current && e.buttons === 1) setSel({ l: li, c: ci });
+          entrar(e, { l: li, c: ci });
           if (manual) {
             const fd = Number(l.registro?.[`fdados_${col.chave}`]);
             const f = l.fonte.get(fd);
@@ -472,8 +589,12 @@ export function GradeBatidas(p: {
     : [{ texto: "Limpar", acao: () => void apagar(celulasSelecionadas()), hab: editavelSel && cel?.tipo !== "calc" }];
 
   return (
-    <div className="mov-grade" ref={caixa} tabIndex={0} onKeyDown={tecla}
-      onMouseUp={() => { arrastando.current = false; }}
+    <div className={"mov-grade" + (arrasto ? " mv-movendo" : "")} ref={caixa} tabIndex={0} onKeyDown={tecla} onCopy={copiar} onPaste={(e) => void colar(e)}
+      onMouseUp={(e) => {
+        arrastando.current = false;
+        // Soltar outro botão no meio do Ctrl+arrastar cancela.
+        if (arrasto) { setArrasto(null); if (e.button === 0) void executarMovimento(arrasto); }
+      }}
       onContextMenu={(e) => { e.preventDefault(); if (linhas.length) setMenu({ x: e.clientX, y: e.clientY }); }}
       onScroll={() => setDica(null)}>
       <table>
@@ -493,7 +614,7 @@ export function GradeBatidas(p: {
               <td data-k={`${li}:-1`} className={"mv-rot" + (selecionada(li, -1) ? " mv-sel" : "") + (l.fora ? " mv-fora" : "")}
                 style={l.rotuloVermelho ? { color: "#e00000" } : undefined}
                 onMouseDown={(e) => clicar(e, { l: li, c: -1 })}
-                onMouseEnter={(e) => { if (arrastando.current && e.buttons === 1) setSel({ l: li, c: -1 }); }}
+                onMouseEnter={(e) => entrar(e, { l: li, c: -1 })}
                 onDoubleClick={() => duploClique({ l: li, c: -1 })}>
                 {l.rotulo}
               </td>
@@ -502,6 +623,8 @@ export function GradeBatidas(p: {
           ))}
         </tbody>
       </table>
+
+      {pos.destino && <div className="mv-destino" style={pos.destino} />}
 
       {pos.mover && (
         <div className="mov-mover" style={pos.mover} onMouseDown={(e) => e.stopPropagation()}>

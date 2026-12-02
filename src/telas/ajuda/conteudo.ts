@@ -142,14 +142,14 @@ export const TOPICOS: Topico[] = [
       { tab: [
         ["Aparência", "Significado"],
         ["Data em vermelho", "Domingo ou feriado"],
-        ["Texto vermelho na célula", "Alteração sendo gravada (some em instantes)"],
+        ["Texto vermelho na célula", "Alteração ainda não salva"],
         ["Sinal ! no canto", "Batida incluída ou alterada à mão; passe o mouse para ver o motivo"],
         ["Hora em azul", "Batida pré-assinalada pelo horário (não veio do relógio)"],
         ["Nome no lugar da hora", "Justificativa lançada naquela posição"],
         ["Linha acinzentada", "Dia de período arquivado ou fora do contrato: não pode ser alterado"],
       ] },
       { t: "Salvar" },
-      "Cada alteração é gravada assim que você a confirma (Enter, motivo informado, justificativa escolhida, marcação feita) e o cálculo é refeito na hora: não é preciso clicar em **Salvar** a cada mudança. Se a gravação falhar, a célula volta ao valor anterior e o sistema mostra o motivo.",
+      "Faça quantas alterações quiser — incluir, alterar e apagar batidas, lançar justificativas, mover batidas entre colunas, marcar Compensado/Folga — mesmo várias no mesmo dia. Elas ficam em vermelho até você clicar em **Salvar**, que grava tudo na ordem em que foi feito. Se trocar de funcionário, mudar o período ou fechar a janela com alterações pendentes, o sistema pergunta se deseja salvá-las (ou descartá-las).",
       { t: "Opções" },
       "O botão **Opções** dá acesso a registros que não cabem na grade: **Ajustes Parciais** (abonar ou descontar um trecho do dia com uma justificativa), **Observações** do dia (saem no cartão impresso), **Registros de funções**, **Sobre aviso** e **Horas em Espera**.",
     ],
@@ -208,7 +208,7 @@ export const TOPICOS: Topico[] = [
         ["Abono 2, 3 e 4", "Horas abonadas que reduzem a carga do dia e aparecem em colunas próprias (os nomes podem ser trocados em Configurações Especiais)."],
         ["Ref.", "Marca que o funcionário reservou refeição no dia."],
       ] },
-      "Essas marcações não pedem motivo e são gravadas na hora. Na tela de Cálculos, o botão direito sobre um dia também marca ou desmarca Compensado, Almoço Livre e Folga.",
+      "Essas marcações não pedem motivo e também ficam pendentes até **Salvar**. Na tela de Cálculos, o botão direito sobre um dia também marca ou desmarca Compensado, Almoço Livre e Folga.",
     ],
   },
   {
@@ -229,7 +229,12 @@ export const TOPICOS: Topico[] = [
         ["Esc (editando)", "Desiste da edição"],
         ["Delete ou Backspace", "Apaga as células selecionadas"],
         ["Espaço / X", "Alterna / marca as colunas de marcar (Comp, Neutro...)"],
+        ["Ctrl + C", "Copia a célula ou o bloco selecionado (também cola no Excel)"],
+        ["Ctrl + V", "Cola a partir da célula selecionada; um valor só preenche toda a seleção"],
+        ["Ctrl + arrastar", "Move a célula ou o bloco selecionado para onde o mouse soltar (Esc cancela)"],
       ] },
+      "Colar vale como digitar: horas viram batidas, nomes viram justificativas, X marca as colunas de marcar e vazio apaga. Se houver batidas na colagem, o motivo é pedido uma única vez para tudo. As alterações ficam pendentes até **Salvar**.",
+      "**Mover com Ctrl + arrastar:** no mesmo dia, as batidas trocam de coluna levando junto a origem delas (relógio ou manual), sem pedir motivo — se o destino estiver ocupado, os conteúdos trocam de lugar. Para outro dia (ou outro funcionário, no Ponto Diário) a marcação não pode mudar de data: ela é apagada na origem e incluída manualmente no destino, com um motivo pedido uma vez para o movimento todo. Colunas de marcar só se movem dentro da mesma coluna.",
     ],
   },
   {
@@ -237,7 +242,7 @@ export const TOPICOS: Topico[] = [
     tela: ["ponto-diario"], veja: ["editar-batidas", "teclado"],
     blocos: [
       "Em **Relatórios › Ponto Diário** a mesma grade de batidas mostra **todos os funcionários num único dia**. É a forma mais rápida de conferir o dia de ontem, lançar faltas ou corrigir quem esqueceu de bater.",
-      "A edição funciona exatamente como no Cartão Ponto: motivo obrigatório, justificativas com duplo clique, e cada alteração é gravada na hora.",
+      "A edição funciona exatamente como no Cartão Ponto: motivo obrigatório, justificativas com duplo clique, alterações em vermelho até **Salvar**.",
     ],
   },
 
@@ -570,9 +575,16 @@ export const TOPICOS: Topico[] = [
     blocos: [
       "Todos os dados ficam num único arquivo de banco de dados neste computador. Se o disco falhar, só a cópia de segurança salva o seu trabalho — faça-a com frequência e guarde cópias fora deste computador (pen drive, outro disco, nuvem).",
       { l: [
-        "Abra **Manutenção › Banco de Dados › Cópia de Segurança**, confira o **Arquivo** sugerido (pasta Backups, com a data no nome) e clique em **OK**.",
+        "Abra **Manutenção › Banco de Dados › Cópia de Segurança** e clique em **Fazer backup agora...**: abre a janela do Windows para escolher a pasta (pen drive, outro disco...). A cópia é gravada nela com a data no nome (Ponto_AAAA-MM-DD.bak). O botão **...** ao lado do Arquivo também escolhe a pasta.",
         "O **período** é opcional: preenchido, a cópia leva todos os cadastros mas só as movimentações (batidas, cálculos, eventos, logs...) daquele intervalo. Para uma cópia completa, deixe as datas em branco.",
         "**Configurar** define com que frequência o sistema pergunta, ao sair, se você quer fazer a cópia.",
+      ] },
+      { t: "Backup automático" },
+      { l: [
+        "Clique em **Agendar**, marque **Fazer backup automaticamente**, escolha a **Pasta** e o intervalo (**A cada** 1 hora até 7 dias).",
+        "As cópias automáticas se chamam Ponto_auto_AAAA-MM-DD_HHMM.bak. **Manter as últimas** define quantas ficam na pasta: as mais antigas são apagadas sozinhas (só as automáticas — outros arquivos da pasta nunca são tocados).",
+        "O backup automático roda enquanto o programa está aberto. Se o horário passar com o programa fechado, a cópia atrasada é feita logo depois de abrir.",
+        "Se uma cópia automática falhar (pasta sem acesso, disco cheio...), o aviso aparece nesta tela e na janela de agendamento.",
       ] },
       { nota: "A cópia inclui apenas o banco de dados. Fotos e a pasta de arquivos recebidos não entram: para um backup completo, copie a pasta de dados inteira (o caminho aparece na própria tela)." },
     ],

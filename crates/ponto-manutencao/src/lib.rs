@@ -5,6 +5,8 @@
 //! da interface) é opcional onde há data/hora de gravação:
 //! - `info {}` → `{caminho_db, pasta_dados, pasta_backups, tamanho_bytes}`
 //! - `backup`, `restaurar`, `compactar`, `importar_legado` — ver [`banco`]
+//! - `backup_auto_ler {}`, `backup_auto_salvar {...}` — ver [`backup_auto`]; o agendador do app
+//!   chama [`backup_automatico_se_devido`]
 //! - `acoes_em_massa {}` → `[{id, nome}]`; `alteracoes_em_massa` — ver [`massa`]
 //! - `arquivar_calculos`, `desarquivar`, `periodos_arquivados` — ver [`arquivo`]
 //! - `calculadora_sistema {}` abre a calculadora do Windows
@@ -12,12 +14,14 @@
 //! - `imagem_ler {nome}` → data URL | null; `imagem_salvar {nome, dados}`; `imagem_excluir {nome}` — ver [`imagem`]
 
 mod arquivo;
+mod backup_auto;
 mod banco;
 mod cadastros;
 mod imagem;
 mod massa;
 mod util;
 
+pub use backup_auto::backup_automatico_se_devido;
 pub use banco::aplicar_restauracao_pendente;
 
 use ponto_core::modulo::Contexto;
@@ -30,6 +34,8 @@ pub fn despachar(ctx: &Contexto, acao: &str, args: Value) -> Result<Value, Strin
         "backup" => banco::backup(ctx, &args),
         "restaurar" => banco::restaurar(ctx, &args),
         "compactar" => banco::compactar(ctx),
+        "backup_auto_ler" => backup_auto::ler_acao(ctx),
+        "backup_auto_salvar" => backup_auto::salvar_acao(ctx, &args),
         "importar_legado" => banco::importar_legado(ctx, &args),
         "acoes_em_massa" => Ok(massa::acoes()),
         "alteracoes_em_massa" => massa::executar(ctx, &args),

@@ -1,7 +1,7 @@
 // Acesso a dados comum às telas de movimentação (configs, funcionários, feriados, linhas de batidas).
 import { chamar, dbListar, dbSalvar, type Registro } from "../../api";
 import { registrarLog } from "../../sessao";
-import { ATRIBUTOS_POSICAO, POSICOES, bancoParaDia, diaParaBanco, diaParaBr, ehHora, feriadoAplica, gruposSalvar, somarDias, type Pendencias } from "./regras";
+import { ATRIBUTOS_POSICAO, POSICOES, bancoParaDia, diaParaBanco, diaParaBr, ehHora, feriadoAplica, somarDias, trocarPosicoes, type Pendencias } from "./regras";
 export type { PendLinha, Pendencias } from "./regras";
 
 // ---------- configs ----------
@@ -126,21 +126,34 @@ export async function lerBatidas(pares: { funcionario_id: number; dia: string }[
 export const valorAtual = (l: LinhaBatida, pend: Pendencias, col: string): unknown =>
   pend[l.chave] && col in pend[l.chave].valores ? pend[l.chave].valores[col] : l.registro?.[col] ?? null;
 
+/** Erro do Salvar: dias gravados por inteiro e, no dia que falhou, quantas operações já foram aplicadas. */
+export type ErroSalvar = { gravadas: string[]; parcial?: { chave: string; aplicadas: number }; erro: unknown };
+
 /**
- * Grava as pendências das linhas, uma por vez (cada dia numa chamada do backend).
- * Devolve as chaves gravadas; em erro, para e relança junto com o que já foi gravado.
+ * Grava as pendências, dia a dia, aplicando as operações de cada dia na ordem em que foram feitas.
+ * Devolve as chaves gravadas; em erro para e lança `ErroSalvar` (para não reaplicar o que já foi).
  */
 export async function salvarPendencias(linhas: LinhaBatida[], pend: Pendencias): Promise<string[]> {
   const gravadas: string[] = [];
   for (const [chave, p] of Object.entries(pend)) {
     const l = linhas.find((x) => x.chave === chave);
     if (!l) continue;
+    let aplicadas = 0;
     try {
-      for (const g of gruposSalvar(p)) {
-        await chamar("afd", "salvar_dia", { funcionario_id: l.funcionario_id, data: l.dia, valores: g.valores, motivo: g.motivo ?? null });
+      for (const op of p.ops) {
+        let valores = op.tipo === "valores" ? op.valores : {};
+        if (op.tipo === "mover") {
+          // Troca a partir do dia como já está gravado até aqui (com as operações anteriores aplicadas).
+          const { batidas } = await chamar<{ batidas: Registro | null }>("afd", "dia", { funcionario_id: l.funcionario_id, data: l.dia });
+          valores = trocarPosicoes((c) => batidas?.[c] ?? null, op.de, op.para);
+        }
+        const motivo = op.tipo === "valores" ? op.motivo ?? null : null;
+        await chamar("afd", "salvar_dia", { funcionario_id: l.funcionario_id, data: l.dia, valores, motivo });
+        aplicadas++;
       }
     } catch (e) {
-      throw { gravadas, erro: e };
+      const erro: ErroSalvar = { gravadas, parcial: aplicadas ? { chave, aplicadas } : undefined, erro: e };
+      throw erro;
     }
     const marcouBatida = POSICOES.some((c) => c in p.valores);
     if (marcouBatida) await registrarLog(p.incluiu ? 85 : 86, `FUNCIONÁRIO_ID ${l.funcionario_id}, DATA ${diaParaBr(l.dia)}`);

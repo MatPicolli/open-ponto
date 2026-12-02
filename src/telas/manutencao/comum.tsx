@@ -1,4 +1,5 @@
 // Peças comuns das telas de Manutenção.
+import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState, type ReactNode } from "react";
 import { chamar } from "../../api";
 import "./manutencao.css";
@@ -26,6 +27,12 @@ export const mb = (bytes: number) => (bytes / 1048576).toFixed(1).replace(".", "
 
 /** Junta pasta e arquivo com a barra do Windows. */
 export const juntar = (pasta: string, nome: string) => pasta.replace(/[\\/]+$/, "") + "\\" + nome;
+
+/** Diálogo nativo "escolher pasta", começando em `atual`; null se cancelado. */
+export async function escolherPasta(atual?: string): Promise<string | null> {
+  const r = await open({ directory: true, defaultPath: atual || undefined, title: "Escolha a pasta" });
+  return typeof r === "string" ? r : null;
+}
 
 /** "C:\x\y.bak" → ["C:\x", "y.bak"]. */
 export function separarCaminho(c: string): [string, string] {

@@ -49,6 +49,31 @@ export function mascaraHoraDigitando(v: string): string {
   return `${v.slice(0, 2)}:${v.slice(2)}`;
 }
 
+/** Texto da área de transferência em formato de planilha (linhas por quebra, colunas por TAB). */
+export function lerColagem(texto: string): string[][] {
+  const linhas = texto.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
+  return linhas.map((l) => l.split("\t"));
+}
+
+export type Retangulo = { l0: number; c0: number; l1: number; c1: number };
+
+/**
+ * Onde cada valor colado cai: um valor só preenche toda a seleção (ex.: "Feriado" em vários dias);
+ * um bloco é colado a partir do canto superior esquerdo da seleção, cortado no limite da grade.
+ */
+export function destinosColagem(m: string[][], sel: Retangulo, nLinhas: number, nCols: number): { l: number; c: number; texto: string }[] {
+  const r: { l: number; c: number; texto: string }[] = [];
+  if (m.length === 1 && m[0].length === 1) {
+    for (let l = sel.l0; l <= sel.l1; l++) for (let c = sel.c0; c <= sel.c1; c++) r.push({ l, c, texto: m[0][0] });
+    return r;
+  }
+  m.forEach((linha, i) => linha.forEach((texto, j) => {
+    const l = sel.l0 + i, c = sel.c0 + j;
+    if (l < nLinhas && c < nCols) r.push({ l, c, texto });
+  }));
+  return r;
+}
+
 /** Quantidade de horas (Ajuste/Abonos). `sinal` aceita negativo. Vazio/zero → null; inválido → undefined. */
 export function normalizarQuantidade(texto: string, sinal: boolean): string | null | undefined {
   const s = texto.replace(/\s/g, "");
@@ -87,22 +112,91 @@ export function fmtDecimal(min: number): string {
 
 // ---------- Pendências de edição (spec 06 §0.5) ----------
 
-export type PendLinha = { valores: Record<string, unknown>; motivos: Record<string, string>; incluiu?: boolean };
+/**
+ * Uma alteração feita na grade, guardada na ordem em que foi feita. No "Salvar" elas são aplicadas
+ * uma a uma, cada uma sobre o estado já gravado da anterior — assim dá para misturar no mesmo dia
+ * inclusões, alterações, exclusões, justificativas e batidas movidas sem salvar no meio.
+ */
+export type Operacao =
+  | { tipo: "valores"; valores: Record<string, unknown>; motivo?: string }
+  | { tipo: "mover"; de: string; para: string };
+
+/** Pendências de uma linha: `valores` = como a linha aparece agora (para exibir); `ops` = o que gravar. */
+export type PendLinha = { valores: Record<string, unknown>; ops: Operacao[]; incluiu?: boolean };
 export type Pendencias = Record<string, PendLinha>;
 
-/** Separa as alterações de uma linha em chamadas de `afd.salvar_dia`: primeiro as sem motivo (movimentos, flags), depois uma por motivo. */
-export function gruposSalvar(p: PendLinha): { valores: Record<string, unknown>; motivo?: string }[] {
-  const semMotivo: Record<string, unknown> = {};
-  const porMotivo = new Map<string, Record<string, unknown>>();
-  for (const [col, v] of Object.entries(p.valores)) {
-    const m = p.motivos[col];
-    if (m === undefined) semMotivo[col] = v;
-    else porMotivo.set(m, { ...(porMotivo.get(m) ?? {}), [col]: v });
-  }
-  const r: { valores: Record<string, unknown>; motivo?: string }[] = [];
-  if (Object.keys(semMotivo).length) r.push({ valores: semMotivo });
-  for (const [motivo, valores] of porMotivo) r.push({ valores, motivo });
+/**
+ * Troca o conteúdo de duas posições de batida (hora e seus atributos de origem: fdados_, equip_,
+ * bac_, auto_), lendo os valores atuais com `ler`. `auto_*` é NOT NULL no banco: vazio vira 0.
+ */
+export function trocarPosicoes(ler: (col: string) => unknown, a: string, b: string): Record<string, unknown> {
+  const colsA = [a, ...ATRIBUTOS_POSICAO.map((x) => x + a)];
+  const colsB = [b, ...ATRIBUTOS_POSICAO.map((x) => x + b)];
+  const r: Record<string, unknown> = {};
+  colsA.forEach((ca, k) => {
+    const cb = colsB[k];
+    const vazio = ca.startsWith("auto_") ? 0 : null;
+    r[ca] = ler(cb) ?? vazio;
+    r[cb] = ler(ca) ?? vazio;
+  });
   return r;
+}
+
+/** Passo de uma movimentação com Ctrl+arrastar, aplicado na ordem: troca de posições na mesma linha ou novo valor de uma célula. */
+export type PassoMovimento =
+  | { tipo: "trocar"; l: number; de: number; para: number }
+  | { tipo: "valor"; l: number; c: number; valor: unknown; antigo: unknown; comHora: boolean; incluiu: boolean; de?: { l: number; c: number } };
+
+/**
+ * Planeja mover o retângulo `r` (sem a coluna de rótulo) `dl` linhas e `dc` colunas. `tipo(c)` é a classe
+ * da coluna ("batida", "texto", "qtd", "check:<chave>"...): cada célula só vai para outra da mesma classe.
+ * Batidas na mesma linha trocam de posição (como as setas ← →, em ordem de memmove: nada se perde);
+ * em outra linha (outro dia/funcionário) uma batida não pode mudar de data (Portaria 1510): vira exclusão na
+ * origem + inclusão manual no destino (`comHora` = precisa de motivo). O resto copia o valor e esvazia a origem.
+ */
+export function planejarMovimento(
+  r: Retangulo, dl: number, dc: number,
+  g: { linhas: number; colunas: number; tipo: (c: number) => string; ler: (l: number, c: number) => unknown; bloqueio: (l: number, c: number) => string | null },
+): { passos: PassoMovimento[] } | { erro: string } {
+  if (!dl && !dc) return { passos: [] };
+  if (r.c0 < 0 || r.l0 + dl < 0 || r.l1 + dl >= g.linhas || r.c0 + dc < 0 || r.c1 + dc >= g.colunas) return { erro: "O destino fica fora da grade." };
+  const cels: { l: number; c: number }[] = [];
+  for (let l = r.l0; l <= r.l1; l++) for (let c = r.c0; c <= r.c1; c++) cels.push({ l, c });
+  if (cels.some((x) => g.tipo(x.c) === "calc" || g.tipo(x.c) !== g.tipo(x.c + dc)))
+    return { erro: "Cada célula só pode ser movida para uma coluna do mesmo tipo (batida para batida, Comp para Comp...)." };
+  for (const x of cels) for (const y of [x, { l: x.l + dl, c: x.c + dc }]) {
+    const b = g.bloqueio(y.l, y.c);
+    if (b !== null) return { erro: b };
+  }
+  const passos: PassoMovimento[] = [];
+  const batida = (c: number) => g.tipo(c) === "batida";
+  const k = (l: number, c: number) => `${l}:${c}`;
+  if (dl === 0) {
+    // Indo para a direita, as da direita andam primeiro; cada troca leva a batida para uma célula já livre.
+    const atual = new Map<string, unknown>();
+    const ler = (l: number, c: number) => (atual.has(k(l, c)) ? atual.get(k(l, c)) : g.ler(l, c));
+    for (const x of (dc > 0 ? [...cels].reverse() : cels).filter((x) => batida(x.c))) {
+      const para = x.c + dc, a = ler(x.l, x.c), b = ler(x.l, para);
+      if ((a ?? "") === "" && (b ?? "") === "") continue;
+      passos.push({ tipo: "trocar", l: x.l, de: x.c, para });
+      atual.set(k(x.l, x.c), b);
+      atual.set(k(x.l, para), a);
+    }
+  }
+  const copiar = dl === 0 ? cels.filter((x) => !batida(x.c)) : cels;
+  const check = (c: number) => g.tipo(c).startsWith("check");
+  const norm = (c: number, v: unknown) => (check(c) ? (v ? 1 : 0) : v === undefined || v === "" ? null : v);
+  const origem = copiar.map((x) => norm(x.c, g.ler(x.l, x.c))); // tudo lido antes de escrever: retângulos sobrepostos
+  const destinos = new Set(copiar.map((x) => k(x.l + dl, x.c + dc)));
+  const escrever = (l: number, c: number, valor: unknown, de?: { l: number; c: number }) => {
+    const antigo = norm(c, g.ler(l, c));
+    if (antigo === valor) return;
+    const b = batida(c);
+    passos.push({ tipo: "valor", l, c, valor, antigo, comHora: b && (ehHora(antigo) || ehHora(valor)), incluiu: b && ehHora(valor) && !ehHora(antigo), de });
+  };
+  copiar.forEach((x, i) => escrever(x.l + dl, x.c + dc, origem[i], x));
+  for (const x of copiar) if (!destinos.has(k(x.l, x.c))) escrever(x.l, x.c, check(x.c) ? 0 : null);
+  return { passos };
 }
 
 // ---------- Datas ----------

@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 use tauri::{Emitter, Manager};
 
 /// Estado global: uma única conexão (o sistema roda em um único computador).
@@ -109,9 +110,34 @@ async fn chamar(app: tauri::AppHandle, modulo: String, acao: String, args: Optio
     .map_err(erro)?
 }
 
+/// Backup automático (Manutenção › Cópia de Segurança › Agendar): confere a cada minuto, a primeira
+/// vez 30 s após abrir (um backup atrasado com o app fechado sai nessa primeira conferência).
+fn agendar_backup_automatico(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(30));
+        loop {
+            let mut espera = 60;
+            // try_lock: se uma operação longa está com o banco, tenta de novo na próxima volta.
+            // O guard é solto no fim do `if let`, nunca durante o sleep.
+            if let Ok(cn) = app.state::<Estado>().db.try_lock() {
+                // Um pânico aqui envenenaria o Mutex e travaria o banco do app inteiro: vira erro.
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ponto_manutencao::backup_automatico_se_devido(&cn)))
+                    .unwrap_or_else(|_| Err("pânico no backup automático".into()));
+                if let Err(e) = r {
+                    eprintln!("backup automático: {e}");
+                    // shortcut: pausa fixa após falha (fica em BackupAutoErro); trocar por backoff se incomodar.
+                    espera = 15 * 60;
+                }
+            }
+            std::thread::sleep(Duration::from_secs(espera));
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let pasta = app.path().app_data_dir()?;
             std::fs::create_dir_all(&pasta)?;
@@ -122,6 +148,7 @@ pub fn run() {
             ponto_manutencao::aplicar_restauracao_pendente(&caminho)?;
             let cn = db::abrir(&caminho)?;
             app.manage(Estado { db: Mutex::new(cn), caminho_db: caminho, pasta_dados: pasta, cancelado: AtomicBool::new(false) });
+            agendar_backup_automatico(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![db_listar, db_contar, db_salvar, db_excluir, db_lote, db_proximo, sistema_caminho_banco, chamar, cancelar])
