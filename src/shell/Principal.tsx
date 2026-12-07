@@ -10,15 +10,17 @@ import { agoraIso } from "../componentes/formato";
 import { registrarLog } from "../sessao";
 import { buscarTela } from "../telas/registro";
 
+// Atalhos como orbes do Orvalho; a cor do orbe segue a categoria (prata = ferramenta, ícone escuro).
+const orbe = (icone: ReactNode, cor: string) => <span className={`orbe${cor === "silver" ? " prata" : ""}`} style={{ ["--orb" as string]: `var(--orb-${cor})` }}>{icone}</span>;
 const ICONES_ATALHO: Record<string, ReactNode> = {
-  "Funcionários": <Users size={22} color="#e08a1e" />,
-  "Horários": <CalendarClock size={22} color="#2a6fb5" />,
-  "Enviar e Receber": <ArrowLeftRight size={22} color="#2e9b2e" />,
-  "Cartão Ponto": <Contact size={22} color="#5a7394" />,
-  "Ponto Diário": <CalendarDays size={22} color="#2e9b2e" />,
-  "Cálculos": <FileSearch size={22} color="#2a6fb5" />,
-  "Calculadora": <Calculator size={22} color="#b08a4a" />,
-  "Sair": <Power size={22} color="#fff" style={{ background: "#d33", borderRadius: 3, padding: 2 }} />,
+  "Funcionários": orbe(<Users size={18} />, "orange"),
+  "Horários": orbe(<CalendarClock size={18} />, "blue"),
+  "Enviar e Receber": orbe(<ArrowLeftRight size={18} />, "aqua"),
+  "Cartão Ponto": orbe(<Contact size={18} />, "blue"),
+  "Ponto Diário": orbe(<CalendarDays size={18} />, "green"),
+  "Cálculos": orbe(<FileSearch size={18} />, "blue"),
+  "Calculadora": orbe(<Calculator size={18} />, "silver"),
+  "Sair": orbe(<Power size={18} />, "red"),
 };
 
 /** "&Cadastros" → C sublinhado. */
@@ -131,7 +133,7 @@ function FaixaCabecalho() {
   const mdi = useMdi();
   return (
     <div className="faixa-cabecalho">
-      <div className="marca-app"><Clock size={36} color="#1f7a8c" strokeWidth={2.5} />{NOME_APP}</div>
+      <div className="marca-app"><Clock size={38} color="var(--aqua-strong)" strokeWidth={2.25} />{NOME_APP}</div>
       <div className="barra-atalhos">
         {ATALHOS.map((a) => (
           <div key={a.texto} className="atalho-btn" onClick={() => (a.acao === "sair" ? void sair() : a.tela && mdi.abrir(a.tela))}>

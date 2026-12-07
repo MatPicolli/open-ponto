@@ -94,7 +94,8 @@ function Calendario(p: { valor: string; x: number; y: number; aoEscolher: (d: st
   const seta = { border: "none", background: "transparent", cursor: "default", fontWeight: "bold", padding: "0 6px" } as const;
   return (
     <div ref={setRef} tabIndex={-1} role="dialog" aria-label="Calendário"
-      style={{ position: "fixed", left: p.x, top: p.y, width: 200, height: 180, zIndex: 15000, // acima das janelas MDI (z cresce a cada ativação), abaixo das MessageBox (20000) outline: "none", background: "#fff",
+      style={{ position: "fixed", left: p.x, top: p.y, width: 200, height: 180, // zIndex: acima das janelas MDI (z cresce a cada ativação), abaixo das MessageBox (20000)
+        zIndex: 15000, outline: "none", background: "#fff",
         border: "1px solid var(--borda-painel)", boxShadow: "2px 3px 8px rgba(0,0,0,.3)", padding: 4, boxSizing: "border-box", display: "flex", flexDirection: "column" }}
       onKeyDown={(e) => {
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); p.aoFechar(); }

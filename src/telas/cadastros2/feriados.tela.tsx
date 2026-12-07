@@ -83,7 +83,7 @@ function Formulario() {
       {painel !== null && (
         <Painel titulo={VINCULOS[painel][4]} largura={320} altura={260} aoFechar={() => setPainel(null)}>
           <div style={{ marginBottom: 6 }}>Marque onde este feriado vale (nenhum marcado = vale para todos).</div>
-          <Checklist itens={listas[painel]} marcados={marcados[painel]} largura={255} altura={160}
+          <Checklist itens={listas[painel]} marcados={marcados[painel]} largura={255} altura={150}
             aoMudar={(ids) => setMarcados((m) => m.map((x, i) => (i === painel ? ids : x)))} />
         </Painel>
       )}

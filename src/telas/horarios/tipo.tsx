@@ -27,7 +27,7 @@ export function PainelTipo(p: { legislacao: number; pincel: number | null; aoEsc
       rodape={<><Botao largura={135} aoClicar={p.aoTolerancia}>Tolerância Específica</Botao><span style={{ flex: 1 }} /><Botao aoClicar={p.aoFechar}>Fechar</Botao></>}>
       {opcoes.map((o) => (
         <div key={o.texto} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 8 }}>
-          <button className={"botao" + (p.pincel === o.tipo ? " padrao" : "")} style={{ width: 110, color: o.cor, flex: "none", outline: p.pincel === o.tipo ? "1px solid var(--btn-foco)" : undefined }}
+          <button className="botao" style={{ width: 110, color: o.cor, flex: "none", background: p.pincel === o.tipo ? "var(--sel-bg)" : undefined, outline: p.pincel === o.tipo ? "1px solid var(--btn-foco)" : undefined }}
             onClick={() => p.aoEscolher(o.tipo)}>{o.texto}</button>
           <span>{o.ajuda}</span>
         </div>

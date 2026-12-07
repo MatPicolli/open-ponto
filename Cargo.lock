@@ -2299,7 +2299,7 @@ dependencies = [
 
 [[package]]
 name = "ponto-afd"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "ponto-core",
@@ -2311,7 +2311,7 @@ dependencies = [
 
 [[package]]
 name = "ponto-calculo"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "ponto-core",
@@ -2323,7 +2323,7 @@ dependencies = [
 
 [[package]]
 name = "ponto-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -2334,7 +2334,7 @@ dependencies = [
 
 [[package]]
 name = "ponto-exportacao"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "ponto-core",
@@ -2346,7 +2346,7 @@ dependencies = [
 
 [[package]]
 name = "ponto-livre"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "ponto-afd",
  "ponto-calculo",
@@ -2364,7 +2364,7 @@ dependencies = [
 
 [[package]]
 name = "ponto-manutencao"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "ponto-calculo",
@@ -2377,7 +2377,7 @@ dependencies = [
 
 [[package]]
 name = "ponto-rep"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "ponto-core",

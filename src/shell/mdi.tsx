@@ -78,8 +78,10 @@ export function ProvedorMdi({ children, buscarTela }: { children: ReactNode; bus
       return;
     }
     const r = area.current?.getBoundingClientRect();
-    const w = Math.min(def.largura, (r?.width ?? 1200) - 16);
-    const h = Math.min(def.altura, (r?.height ?? 700) - 16);
+    // +10: a moldura de vidro do tema (padding e bordas do corpo, título 28px) come 10px em cada eixo;
+    // largura/altura das telas foram medidas com a moldura antiga.
+    const w = Math.min(def.largura + 10, (r?.width ?? 1200) - 16);
+    const h = Math.min(def.altura + 10, (r?.height ?? 700) - 16);
     const janela: Janela = {
       // Derivado das janelas existentes: um contador de módulo pode repetir chaves após recarga a quente.
       chave: Math.max(0, ...ref.current.map((x) => x.chave)) + 1, def, params, titulo: def.titulo,
